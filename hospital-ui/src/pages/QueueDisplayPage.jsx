@@ -28,6 +28,7 @@ import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import HowToRegIcon from "@mui/icons-material/HowToReg";
 import ScienceIcon from "@mui/icons-material/Science";
 import axiosInstance from "../services/AxiosInstance";
+import { unwrapApiData } from "../utils/apiResponse";
 import { speakPatientCall, playChime } from "../services/voiceService";
 import { useLocation } from "react-router-dom";
 
@@ -50,7 +51,7 @@ export default function QueueDisplayPage() {
     const fetchMyTicket = () => {
         if (trackedCode) {
             axiosInstance.get(`/api/bookings/code/${trackedCode}`).then((res) => {
-                const data = res?.data?.data || res?.data || res;
+                const data = unwrapApiData(res, null);
                 if (data && (data.bookingCode || data.queueNumber)) {
                     setMyTicket(data);
                 }
@@ -68,7 +69,8 @@ export default function QueueDisplayPage() {
 
         // Tải danh sách chuyên khoa
         axiosInstance.get("/api/departments").then(res => {
-            const list = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+            const rawList = unwrapApiData(res, []);
+            const list = Array.isArray(rawList) ? rawList : [];
             setDepartments(list);
         }).catch(() => {});
 
@@ -89,12 +91,14 @@ export default function QueueDisplayPage() {
         try {
             fetchMyTicket();
             const res = await axiosInstance.get("/api/clinical/queue/public");
-            const list = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+            const rawList = unwrapApiData(res, []);
+            const list = Array.isArray(rawList) ? rawList : [];
             setQueue(list);
 
             // Tải trạng thái quầy tiếp đón thời gian thực
             axiosInstance.get("/api/counters").then(counterRes => {
-                const cList = Array.isArray(counterRes.data?.data) ? counterRes.data.data : (Array.isArray(counterRes.data) ? counterRes.data : []);
+                const rawCList = unwrapApiData(counterRes, []);
+            const cList = Array.isArray(rawCList) ? rawCList : [];
                 setCounters(cList);
             }).catch(() => {});
 

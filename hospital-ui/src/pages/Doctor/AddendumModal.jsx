@@ -24,6 +24,7 @@ import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import PersonIcon from "@mui/icons-material/Person";
 import { clinicalApi } from "../../services/clinicalApi";
 import { formatDate } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 
 export default function AddendumModal({ open, onClose, record, onAddendumSuccess }) {
     const [reason, setReason] = useState("");
@@ -51,7 +52,8 @@ export default function AddendumModal({ open, onClose, record, onAddendumSuccess
         setLoadingAddendums(true);
         try {
             const res = await clinicalApi.getAddendums(record.recordId);
-            setAddendums(res.data?.data || []);
+            const list = unwrapApiData(res, []);
+            setAddendums(Array.isArray(list) ? list : []);
         } catch (err) {
             console.error("Lỗi tải danh sách phụ lục bệnh án:", err);
         } finally {
@@ -82,7 +84,7 @@ export default function AddendumModal({ open, onClose, record, onAddendumSuccess
             onClose();
         } catch (err) {
             console.error("Lỗi lập phụ lục bệnh án:", err);
-            setErrorMsg(err.response?.data?.message || "Không thể lập phụ lục bệnh án. Vui lòng thử lại.");
+            setErrorMsg(err?.response?.data?.message || err?.message || "Không thể lập phụ lục bệnh án. Vui lòng thử lại.");
         } finally {
             setSubmitting(false);
         }

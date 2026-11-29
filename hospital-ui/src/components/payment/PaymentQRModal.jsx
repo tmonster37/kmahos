@@ -24,6 +24,7 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { QRCodeCanvas } from "qrcode.react";
 import axiosInstance from "../../services/AxiosInstance";
 import { formatCurrency } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { getVerifiedPayment } from "../../services/bookingPayment";
 
 export default function PaymentQRModal({ open, onClose, paymentData, onSuccess }) {
@@ -53,7 +54,7 @@ export default function PaymentQRModal({ open, onClose, paymentData, onSuccess }
             try {
                 const effectiveRef = txnRef || ("TNT" + orderCode);
                 const res = await axiosInstance.get(`/api/payment/status/${effectiveRef}`);
-                const data = res?.data?.data || res?.data || res;
+                const data = unwrapApiData(res, null);
                 if (session.cancelled || !data) return null;
                 if (data.status === "SUCCESS") {
                     session.completed = true;

@@ -171,7 +171,8 @@ public class BookingServiceImpl implements BookingService {
                     Account newAcc = new Account();
                     newAcc.setFullName(request.fullName());
                     newAcc.setPhoneNumber(request.phoneNumber());
-                    newAcc.setPassword("$2a$10$7Z8bU75wW6yP3oF7aZ3zY.D4g.qZ1rK5Q5qXQ1aY7zJzY7zJzY7zJ");
+                    newAcc.setPassword(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4)
+                            .encode(UUID.randomUUID().toString()));
                     newAcc.setRole(Role.ROLE_PATIENT);
                     return accountRepository.save(newAcc);
                 });

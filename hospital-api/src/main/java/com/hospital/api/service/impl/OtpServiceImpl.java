@@ -179,12 +179,23 @@ public class OtpServiceImpl implements OtpService {
 
     @Override
     public boolean verifyOtp(VerifyOtpRequest request) {
-        return verifyEmailOtp(request.email(), request.otpCode(), request.purpose());
+        return verifyOtp(request, null);
     }
 
     @Override
     public boolean verifyOtp(VerifyOtpRequest request, String clientIp) {
-        return verifyEmailOtp(request.email(), request.otpCode(), request.purpose());
+        String targetEmail = request.email();
+        if ((targetEmail == null || targetEmail.isBlank()) && request.phoneNumber() != null && !request.phoneNumber().isBlank()) {
+            if (accountRepository != null) {
+                var accountOpt = accountRepository.findByPhoneNumber(request.phoneNumber().trim());
+                if (accountOpt.isPresent() && accountOpt.get().getEmail() != null && !accountOpt.get().getEmail().isBlank()) {
+                    targetEmail = accountOpt.get().getEmail();
+                } else {
+                    throw new AppException("Mã OTP không hợp lệ hoặc tài khoản chưa liên kết email", HttpStatus.BAD_REQUEST);
+                }
+            }
+        }
+        return verifyEmailOtp(targetEmail, request.otpCode(), request.purpose());
     }
 
     @Override

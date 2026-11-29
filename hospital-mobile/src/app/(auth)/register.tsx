@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,16 +11,24 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrandHeader } from '@/components/brand/BrandHeader';
 import { authRepository } from '@/features/auth/auth.repository';
 import { authFlowStore } from '@/features/auth/registration.store';
+import { useOptionalAuth } from '@/features/auth/use-auth';
 import { tokens } from '@/theme/tokens';
 
-const PHONE_REGEX = /^(84|0[35789])[0-9]{8}$/;
+const PHONE_REGEX = /^(?:(?:\+?84)|0)[35789][0-9]{8}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const authCtx = useOptionalAuth();
+
+  const phoneInputRef = useRef<any>(null);
+  const emailInputRef = useRef<any>(null);
+  const passwordInputRef = useRef<any>(null);
+  const confirmPasswordInputRef = useRef<any>(null);
 
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -76,11 +86,16 @@ export default function RegisterScreen() {
           params: { flow: 'register', email: trimmedEmail, phoneNumber: trimmedPhone },
         });
       } else {
-        await authRepository.register({
+        const registerPayload = {
           fullName: trimmedName,
           phoneNumber: trimmedPhone,
           password,
-        });
+        };
+        if (authCtx) {
+          await authCtx.register(registerPayload);
+        } else {
+          await authRepository.register(registerPayload);
+        }
         authFlowStore.clear();
         router.replace('/(patient)');
       }
@@ -96,143 +111,180 @@ export default function RegisterScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} testID="register-screen">
-      <View style={styles.card}>
-        <BrandHeader
-          title="Đăng Ký Tài Khoản"
-          subtitle="Tạo tài khoản bệnh nhân để đặt khám nhanh, theo dõi hồ sơ y bạ điện tử và thanh toán viện phí"
-          logoSize={48}
-          align="center"
-        />
+    <SafeAreaView style={styles.keyboardContainer} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        testID="register-screen"
+      >
+      <ScrollView
+        contentContainerStyle={styles.scrollContainer}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.card}>
+          <BrandHeader
+            title="Đăng Ký Tài Khoản"
+            subtitle="Tạo tài khoản bệnh nhân để đặt khám nhanh, theo dõi hồ sơ y bạ điện tử và thanh toán viện phí"
+            logoSize={48}
+            align="center"
+          />
 
-        {errorMessage ? (
-          <View style={styles.errorBox} accessibilityRole="alert">
-            <Text style={styles.errorText} testID="register-error">
-              {errorMessage}
-            </Text>
+          {errorMessage ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Text style={styles.errorText} testID="register-error">
+                {errorMessage}
+              </Text>
+            </View>
+          ) : null}
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Họ và tên *</Text>
+            <TextInput
+              testID="register-fullname-input"
+              accessibilityLabel="Họ và tên"
+              style={[styles.input, errorMessage?.includes('họ và tên') && styles.inputError]}
+              value={fullName}
+              onChangeText={(t) => {
+                setFullName(t);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              returnKeyType="next"
+              onSubmitEditing={() => phoneInputRef.current?.focus()}
+              blurOnSubmit={false}
+              placeholder="Ví dụ: Nguyễn Văn An"
+              placeholderTextColor={tokens.colors.textMuted}
+              editable={!submitting}
+            />
           </View>
-        ) : null}
 
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Họ và tên *</Text>
-          <TextInput
-            testID="register-fullname-input"
-            accessibilityLabel="Họ và tên"
-            style={styles.input}
-            value={fullName}
-            onChangeText={(t) => {
-              setFullName(t);
-              if (errorMessage) setErrorMessage(null);
-            }}
-            placeholder="Ví dụ: Nguyễn Văn An"
-            placeholderTextColor={tokens.colors.textMuted}
-            editable={!submitting}
-          />
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Số điện thoại *</Text>
+            <TextInput
+              ref={phoneInputRef}
+              testID="register-phone-input"
+              accessibilityLabel="Số điện thoại"
+              style={[styles.input, errorMessage?.includes('Số điện thoại') && styles.inputError]}
+              value={phoneNumber}
+              onChangeText={(t) => {
+                setPhoneNumber(t);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              keyboardType="phone-pad"
+              returnKeyType="next"
+              onSubmitEditing={() => emailInputRef.current?.focus()}
+              blurOnSubmit={false}
+              placeholder="0987654321"
+              placeholderTextColor={tokens.colors.textMuted}
+              editable={!submitting}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Địa chỉ Email (Khuyên dùng để nhận OTP)</Text>
+            <TextInput
+              ref={emailInputRef}
+              testID="register-email-input"
+              accessibilityLabel="Địa chỉ Email"
+              style={[styles.input, errorMessage?.includes('email') && styles.inputError]}
+              value={email}
+              onChangeText={(t) => {
+                setEmail(t);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              returnKeyType="next"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
+              blurOnSubmit={false}
+              placeholder="email@example.com"
+              placeholderTextColor={tokens.colors.textMuted}
+              editable={!submitting}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Mật khẩu *</Text>
+            <TextInput
+              ref={passwordInputRef}
+              testID="register-password-input"
+              accessibilityLabel="Mật khẩu"
+              style={[styles.input, errorMessage?.includes('Mật khẩu phải từ') && styles.inputError]}
+              value={password}
+              onChangeText={(t) => {
+                setPassword(t);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              secureTextEntry
+              returnKeyType="next"
+              onSubmitEditing={() => confirmPasswordInputRef.current?.focus()}
+              blurOnSubmit={false}
+              placeholder="Tối thiểu 6 ký tự"
+              placeholderTextColor={tokens.colors.textMuted}
+              editable={!submitting}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Xác nhận mật khẩu *</Text>
+            <TextInput
+              ref={confirmPasswordInputRef}
+              testID="register-confirm-password-input"
+              accessibilityLabel="Xác nhận mật khẩu"
+              style={[styles.input, errorMessage?.includes('không khớp') && styles.inputError]}
+              value={confirmPassword}
+              onChangeText={(t) => {
+                setConfirmPassword(t);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              secureTextEntry
+              returnKeyType="done"
+              onSubmitEditing={() => void handleSubmit()}
+              placeholder="Nhập lại mật khẩu"
+              placeholderTextColor={tokens.colors.textMuted}
+              editable={!submitting}
+            />
+          </View>
+
+          <Pressable
+            testID="register-submit-button"
+            accessibilityRole="button"
+            accessibilityLabel="Đăng ký tài khoản"
+            style={[styles.button, submitting && styles.buttonDisabled]}
+            onPress={handleSubmit}
+            disabled={submitting}
+          >
+            {submitting ? (
+              <ActivityIndicator color={tokens.colors.surface} />
+            ) : (
+              <Text style={styles.buttonText}>Đăng ký tài khoản</Text>
+            )}
+          </Pressable>
+
+          <Pressable
+            testID="register-login-link"
+            style={styles.loginLink}
+            onPress={() => router.push('/(auth)/login' as any)}
+            disabled={submitting}
+            accessibilityRole="button"
+            accessibilityLabel="Đã có tài khoản? Đăng nhập ngay"
+          >
+            <Text style={styles.loginLinkText}>
+              Đã có tài khoản? <Text style={styles.linkHighlight}>Đăng nhập ngay</Text>
+            </Text>
+          </Pressable>
         </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Số điện thoại *</Text>
-          <TextInput
-            testID="register-phone-input"
-            accessibilityLabel="Số điện thoại"
-            style={styles.input}
-            value={phoneNumber}
-            onChangeText={(t) => {
-              setPhoneNumber(t);
-              if (errorMessage) setErrorMessage(null);
-            }}
-            keyboardType="phone-pad"
-            placeholder="0987654321"
-            placeholderTextColor={tokens.colors.textMuted}
-            editable={!submitting}
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Địa chỉ Email (Khuyên dùng để nhận OTP)</Text>
-          <TextInput
-            testID="register-email-input"
-            accessibilityLabel="Địa chỉ Email"
-            style={styles.input}
-            value={email}
-            onChangeText={(t) => {
-              setEmail(t);
-              if (errorMessage) setErrorMessage(null);
-            }}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            placeholder="email@example.com"
-            placeholderTextColor={tokens.colors.textMuted}
-            editable={!submitting}
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Mật khẩu *</Text>
-          <TextInput
-            testID="register-password-input"
-            accessibilityLabel="Mật khẩu"
-            style={styles.input}
-            value={password}
-            onChangeText={(t) => {
-              setPassword(t);
-              if (errorMessage) setErrorMessage(null);
-            }}
-            secureTextEntry
-            placeholder="Tối thiểu 6 ký tự"
-            placeholderTextColor={tokens.colors.textMuted}
-            editable={!submitting}
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Xác nhận mật khẩu *</Text>
-          <TextInput
-            testID="register-confirm-password-input"
-            accessibilityLabel="Xác nhận mật khẩu"
-            style={styles.input}
-            value={confirmPassword}
-            onChangeText={(t) => {
-              setConfirmPassword(t);
-              if (errorMessage) setErrorMessage(null);
-            }}
-            secureTextEntry
-            placeholder="Nhập lại mật khẩu"
-            placeholderTextColor={tokens.colors.textMuted}
-            editable={!submitting}
-          />
-        </View>
-
-        <Pressable
-          testID="register-submit-button"
-          accessibilityRole="button"
-          style={[styles.button, submitting && styles.buttonDisabled]}
-          onPress={handleSubmit}
-          disabled={submitting}
-        >
-          {submitting ? (
-            <ActivityIndicator color={tokens.colors.surface} />
-          ) : (
-            <Text style={styles.buttonText}>Đăng ký tài khoản</Text>
-          )}
-        </Pressable>
-
-        <Pressable
-          testID="register-login-link"
-          style={styles.loginLink}
-          onPress={() => router.push('/(auth)/login' as any)}
-          disabled={submitting}
-        >
-          <Text style={styles.loginLinkText}>
-            Đã có tài khoản? <Text style={styles.linkHighlight}>Đăng nhập ngay</Text>
-          </Text>
-        </Pressable>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardContainer: {
+    flex: 1,
+    backgroundColor: tokens.colors.background,
+  },
   scrollContainer: {
     flexGrow: 1,
     justifyContent: 'center',
@@ -282,7 +334,10 @@ const styles = StyleSheet.create({
     fontSize: tokens.typography.body,
     color: tokens.colors.textPrimary,
     backgroundColor: tokens.colors.surface,
-    minHeight: 44,
+    minHeight: 48,
+  },
+  inputError: {
+    borderColor: tokens.colors.danger,
   },
   button: {
     marginTop: tokens.spacing.md,

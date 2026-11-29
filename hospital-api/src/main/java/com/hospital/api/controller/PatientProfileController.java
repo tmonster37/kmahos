@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,15 +29,27 @@ public class PatientProfileController {
 
     private final PatientProfileService profileService;
 
-    // Tra cứu nhanh hồ sơ bệnh nhân cũ theo SĐT hoặc CCCD (Kèm lịch sử khám gần nhất)
+    // Tra cứu nhanh hồ sơ bệnh nhân cũ theo SĐT hoặc CCCD (Kèm lịch sử khám gần nhất - ẩn thông tin nhạy cảm)
     @GetMapping("/lookup")
-    @org.springframework.security.access.prepost.PreAuthorize("permitAll()")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<ApiResponse<List<PatientProfileLookupResponse>>> lookupPatients(
             @RequestParam(value = "keyword", required = false, defaultValue = "") String keyword
     ) {
         return ResponseEntity.ok(ApiResponse.ok(
                 profileService.lookupPatients(keyword),
                 "Tra cứu danh sách hồ sơ bệnh nhân thành công"
+        ));
+    }
+
+    // Tra cứu hồ sơ bệnh nhân đầy đủ cho nhân viên y tế (Tiếp đón điều dưỡng / Nhập viện nội trú bác sĩ)
+    @GetMapping("/staff-search")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HEAD_OF_DEPARTMENT', 'DOCTOR', 'NURSE', 'CASHIER', 'PHARMACIST', 'LAB_TECHNICIAN', 'STAFF')")
+    public ResponseEntity<ApiResponse<List<PatientProfileResponse>>> searchPatientsForStaff(
+            @RequestParam(value = "keyword", required = false, defaultValue = "") String keyword
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                profileService.searchPatientsForStaff(keyword),
+                "Tra cứu hồ sơ bệnh nhân thành công"
         ));
     }
 

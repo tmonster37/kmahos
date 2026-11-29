@@ -33,6 +33,12 @@ import EditIcon from "@mui/icons-material/Edit";
 import { bookingApi } from "../../services/bookingApi";
 import { VIETNAM_PROVINCES_34, getWardsByProvince } from "../../utils/administrativeDivisions";
 import { formatDate, formatISODate, isValidPhoneNumber } from "../../utils/formatters";
+import {
+    unwrapApiData,
+    getPatientCodeDisplay,
+    parseBirthDateOrYearInput,
+    isStrictPastIsoDate
+} from "../../utils/apiResponse";
 
 const defaultFormData = {
     fullName: "",
@@ -74,6 +80,7 @@ export default function AddOrLinkPatientProfileModal({
 
     // Chế độ luồng Đã từng khám: 'SEARCH_CODE' (Hình 141), 'FORGOT_CODE' (Hình 142), 'SEARCH_RESULTS' (Hình 143)
     const [linkSubView, setLinkSubView] = useState("SEARCH_CODE");
+    const [searchOrigin, setSearchOrigin] = useState("SEARCH_CODE");
 
     // Form Tạo mới / Chỉnh sửa (Hình 140)
     const [formData, setFormData] = useState(defaultFormData);
@@ -134,11 +141,13 @@ export default function AddOrLinkPatientProfileModal({
                 resetLinkFlow();
             }
             setValidationError("");
+            setFieldErrors({});
         }
     }, [open, editProfile, initialTab, userPhone]);
 
     const resetLinkFlow = () => {
         setLinkSubView("SEARCH_CODE");
+        setSearchOrigin("SEARCH_CODE");
         setPatientCode("");
         setForgotForm({
             fullName: "",
@@ -179,12 +188,11 @@ export default function AddOrLinkPatientProfileModal({
         if (!formData.dateOfBirth) {
             errors.dateOfBirth = "Vui lòng chọn ngày sinh của bệnh nhân!";
         } else {
-            const dob = new Date(formData.dateOfBirth);
-            const now = new Date();
-            if (dob > now) {
-                errors.dateOfBirth = "Ngày sinh không thể lớn hơn ngày hiện tại!";
-            } else if (now.getFullYear() - dob.getFullYear() > 130) {
-                errors.dateOfBirth = "Năm sinh không hợp lệ (vượt quá 130 tuổi)!";
+            const dobCheck = isStrictPastIsoDate(formData.dateOfBirth);
+            if (!dobCheck.valid) {
+                errors.dateOfBirth = dobCheck.reason === "TOO_OLD"
+                    ? "Năm sinh không hợp lệ (vượt quá 130 tuổi)!"
+                    : "Ngày sinh phải là ngày trong quá khứ!";
             }
         }
 
@@ -222,12 +230,15 @@ export default function AddOrLinkPatientProfileModal({
                 ward: formData.ward?.trim() || ""
             };
 
+            let savedProfile = null;
             if (editProfile?.patientProfileId) {
-                await bookingApi.updateProfile(editProfile.patientProfileId, payload);
-                if (onSuccess) onSuccess("Cập nhật hồ sơ bệnh nhân thành công!");
+                const saveRes = await bookingApi.updateProfile(editProfile.patientProfileId, payload);
+                savedProfile = unwrapApiData(saveRes);
+                if (onSuccess) onSuccess("Cập nhật hồ sơ bệnh nhân thành công!", savedProfile);
             } else {
-                await bookingApi.createProfile(payload);
-                if (onSuccess) onSuccess("Tạo mới hồ sơ bệnh nhân thành công!");
+                const saveRes = await bookingApi.createProfile(payload);
+                savedProfile = unwrapApiData(saveRes);
+                if (onSuccess) onSuccess("Tạo mới hồ sơ bệnh nhân thành công!", savedProfile);
             }
             handleCloseModal();
         } catch (err) {
@@ -253,14 +264,12 @@ export default function AddOrLinkPatientProfileModal({
             return;
         }
 
+        setSearchOrigin("SEARCH_CODE");
         setSearching(true);
         try {
             const res = await bookingApi.searchProfileByCode(clean);
-            if (res.data?.data) {
-                setCandidates([res.data.data]);
-            } else {
-                setCandidates([]);
-            }
+            const matched = unwrapApiData(res);
+            setCandidates(matched ? [matched] : []);
             setHasSearched(true);
             setLinkSubView("SEARCH_RESULTS");
         } catch (err) {
@@ -287,26 +296,30 @@ export default function AddOrLinkPatientProfileModal({
             setSearchError("Vui lòng nhập đầy đủ họ và tên bệnh nhân!");
             return;
         }
-        if (!forgotForm.dateOfBirth) {
-            setSearchError("Vui lòng chọn ngày tháng năm sinh của bệnh nhân!");
+        const parsedBirth = parseBirthDateOrYearInput(forgotForm.dateOfBirth);
+        if (parsedBirth.error) {
+            setSearchError(parsedBirth.error);
             return;
         }
 
+        setSearchOrigin("FORGOT_CODE");
         setSearching(true);
         try {
             const payload = {
                 fullName: forgotForm.fullName.trim(),
-                dateOfBirth: forgotForm.dateOfBirth,
+                dateOfBirth: parsedBirth.dateOfBirth,
+                birthYear: parsedBirth.birthYear,
                 gender: forgotForm.gender,
                 province: forgotForm.province?.trim() || null,
                 identityNumber: forgotForm.identityNumber?.trim() || null
             };
             const res = await bookingApi.searchProfilesByInfo(payload);
-            const data = res.data?.data || [];
+            const rawList = unwrapApiData(res, []);
+            const data = Array.isArray(rawList) ? rawList : [];
             setCandidates(data);
             setHasSearched(true);
             if (data.length === 0) {
-                setSearchError("Không tìm thấy hồ sơ nào khớp với thông tin đã nhập. Vui lòng kiểm tra lại họ tên, ngày sinh hoặc tỉnh thành.");
+                setSearchError("Không tìm thấy hồ sơ nào khớp với thông tin đã nhập. Vui lòng kiểm tra lại họ tên, ngày/năm sinh hoặc tỉnh thành.");
             }
             setLinkSubView("SEARCH_RESULTS");
         } catch (err) {
@@ -339,10 +352,11 @@ export default function AddOrLinkPatientProfileModal({
                 patientProfileId: selectedCandidate.patientProfileId,
                 verificationPhoneNumber: cleanPhone
             };
-            await bookingApi.verifyAndLinkProfile(payload);
+            const res = await bookingApi.verifyAndLinkProfile(payload);
+            const linkedProfile = unwrapApiData(res);
             handleCloseModal();
             if (onSuccess) {
-                onSuccess("Liên kết hồ sơ bệnh nhân thành công! Hồ sơ đã được đồng bộ vào tài khoản của bạn.");
+                onSuccess("Liên kết hồ sơ bệnh nhân thành công! Hồ sơ đã được đồng bộ vào tài khoản của bạn.", linkedProfile);
             }
         } catch (err) {
             console.error("Lỗi xác thực liên kết:", err);
@@ -392,7 +406,7 @@ export default function AddOrLinkPatientProfileModal({
                         </Typography>
                         <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.85)" }}>
                             {editProfile
-                                ? `Cập nhật thông tin hành chính • Mã BN: ${editProfile.patientCode || "---"}`
+                                ? `Cập nhật thông tin hành chính • Mã BN: ${getPatientCodeDisplay(editProfile, "---")}`
                                 : "Chọn tạo mới người chưa từng khám hoặc liên kết hồ sơ cũ đã có"}
                         </Typography>
                     </Box>
@@ -411,6 +425,7 @@ export default function AddOrLinkPatientProfileModal({
                             setMainTab(val);
                             resetLinkFlow();
                             setValidationError("");
+                            setFieldErrors({});
                         }}
                         textColor="primary"
                         indicatorColor="primary"
@@ -591,11 +606,12 @@ export default function AddOrLinkPatientProfileModal({
                                     onChange={(_, newValue) => {
                                         const newProv = newValue || "Thành phố Hà Nội";
                                         const newWards = getWardsByProvince(newProv);
-                                        setFormData({
-                                            ...formData,
+                                        setFormData((prev) => ({
+                                            ...prev,
                                             province: newProv,
+                                            district: newProv !== prev.province ? "" : prev.district,
                                             ward: newWards[0] || ""
-                                        });
+                                        }));
                                     }}
                                     renderInput={(params) => (
                                         <TextField {...params} label="Tỉnh/Thành *" size="small" required sx={{ bgcolor: "#FFFFFF", borderRadius: 2 }} />
@@ -605,7 +621,7 @@ export default function AddOrLinkPatientProfileModal({
                             <Grid item xs={12} sm={6}>
                                 <TextField
                                     fullWidth
-                                    label="Quận/Huyện *"
+                                    label="Quận/Huyện"
                                     value={formData.district}
                                     onChange={(e) => setFormData({ ...formData, district: e.target.value })}
                                     placeholder="Huyện Cờ Đỏ"
@@ -614,7 +630,7 @@ export default function AddOrLinkPatientProfileModal({
                                 />
                             </Grid>
 
-                            {/* Hàng 5: Xã/Phường * & Địa chỉ * (Hình 140) */}
+                            {/* Hàng 5: Xã/Phường & Địa chỉ * (Hình 140) */}
                             <Grid item xs={12} sm={6}>
                                 {availableWards.length > 0 ? (
                                     <Autocomplete
@@ -623,13 +639,13 @@ export default function AddOrLinkPatientProfileModal({
                                         value={formData.ward || ""}
                                         onInputChange={(_, newValue) => setFormData({ ...formData, ward: newValue })}
                                         renderInput={(params) => (
-                                            <TextField {...params} label="Xã/Phường *" size="small" placeholder="Thị trấn Cờ Đỏ" sx={{ bgcolor: "#FFFFFF", borderRadius: 2 }} />
+                                            <TextField {...params} label="Xã/Phường" size="small" placeholder="Thị trấn Cờ Đỏ" sx={{ bgcolor: "#FFFFFF", borderRadius: 2 }} />
                                         )}
                                     />
                                 ) : (
                                     <TextField
                                         fullWidth
-                                        label="Xã/Phường *"
+                                        label="Xã/Phường"
                                         value={formData.ward}
                                         onChange={(e) => setFormData({ ...formData, ward: e.target.value })}
                                         placeholder="Thị trấn Cờ Đỏ"
@@ -725,7 +741,7 @@ export default function AddOrLinkPatientProfileModal({
                                     NHẬP MÃ SỐ BỆNH NHÂN
                                 </Typography>
                                 <Typography variant="body2" color="text.secondary" textAlign="center" mb={2.5}>
-                                    Vui lòng nhập mã bệnh nhân (in trên sổ hoặc phiếu khám cũ, ví dụ: <code>BN2EAAE2DD</code>) để tìm kiếm:
+                                    Vui lòng nhập mã bệnh nhân (in trên sổ hoặc phiếu khám cũ, ví dụ: <code>BN-2EAAE2</code>) để tìm kiếm:
                                 </Typography>
 
                                 <Box sx={{ maxWidth: 460, mx: "auto" }}>
@@ -808,8 +824,8 @@ export default function AddOrLinkPatientProfileModal({
                                         <TextField
                                             fullWidth
                                             size="small"
-                                            label="Năm sinh *"
-                                            placeholder="Năm sinh hoặc YYYY-MM-DD"
+                                            label="Ngày sinh hoặc Năm sinh *"
+                                            placeholder="VD: 1995, 10/12/1993 hoặc YYYY-MM-DD"
                                             value={forgotForm.dateOfBirth}
                                             onChange={(e) => setForgotForm({ ...forgotForm, dateOfBirth: e.target.value })}
                                             required
@@ -888,7 +904,7 @@ export default function AddOrLinkPatientProfileModal({
                                         startIcon={<ArrowBackIcon />}
                                         onClick={() => {
                                             setSelectedCandidate(null);
-                                            setLinkSubView(patientCode ? "SEARCH_CODE" : "FORGOT_CODE");
+                                            setLinkSubView(searchOrigin);
                                         }}
                                         sx={{ textTransform: "none", fontWeight: 700, color: "#0088D6" }}
                                     >
@@ -921,12 +937,14 @@ export default function AddOrLinkPatientProfileModal({
                                             </Paper>
                                         )}
 
-                                        {candidates.map((c) => (
+                                        {candidates.map((c) => {
+                                            const isBlocked = Boolean(c.isAlreadyMine || c.isOwnedByOtherAccount);
+                                            return (
                                             <Paper
                                                 key={c.patientProfileId}
                                                 elevation={0}
                                                 onClick={() => {
-                                                    if (!c.isAlreadyMine) {
+                                                    if (!isBlocked) {
                                                         setSelectedCandidate(c);
                                                         setVerifyPhone("");
                                                         setVerifyError("");
@@ -936,13 +954,13 @@ export default function AddOrLinkPatientProfileModal({
                                                     p: 2.5,
                                                     borderRadius: 3,
                                                     border: "1.5px solid",
-                                                    borderColor: "#0088D6",
-                                                    borderLeft: "6px solid #0088D6",
+                                                    borderColor: c.isOwnedByOtherAccount ? "#F59E0B" : "#0088D6",
+                                                    borderLeft: c.isOwnedByOtherAccount ? "6px solid #F59E0B" : "6px solid #0088D6",
                                                     bgcolor: "#FFFFFF",
                                                     boxShadow: "0 4px 14px rgba(0, 136, 214, 0.08)",
-                                                    cursor: c.isAlreadyMine ? "default" : "pointer",
+                                                    cursor: isBlocked ? "default" : "pointer",
                                                     transition: "all 0.2s ease",
-                                                    "&:hover": c.isAlreadyMine ? {} : {
+                                                    "&:hover": isBlocked ? {} : {
                                                         boxShadow: "0 8px 24px rgba(0, 136, 214, 0.16)",
                                                         transform: "translateY(-2px)"
                                                     }
@@ -970,7 +988,7 @@ export default function AddOrLinkPatientProfileModal({
                                                             <Typography variant="body2" color="#64748B">Địa chỉ:</Typography>
                                                         </Box>
                                                         <Typography variant="body2" fontWeight="500" color="#1E293B" sx={{ flex: 1 }}>
-                                                            {[c.streetAddress, c.ward, c.district, c.province].filter(Boolean).join(", ") || c.province || "Việt Nam"}
+                                                            {[c.streetAddress, c.ward, c.district, c.province].filter(Boolean).join(", ") || c.province || "Chưa cập nhật địa chỉ"}
                                                         </Typography>
                                                     </Box>
                                                     <Box display="flex" alignItems="center">
@@ -978,17 +996,21 @@ export default function AddOrLinkPatientProfileModal({
                                                             <Typography variant="body2" color="#64748B">Số điện thoại:</Typography>
                                                         </Box>
                                                         <Typography variant="body2" fontWeight="700" color="#0088D6" fontFamily="monospace">
-                                                            {c.maskedPhoneNumber || "*******428"}
+                                                            {c.maskedPhoneNumber || "Chưa cập nhật"}
                                                         </Typography>
                                                     </Box>
                                                 </Box>
 
-                                                <Box mt={2} pt={1.5} borderTop="1px dashed #E2E8F0" display="flex" justifyContent="space-between" alignItems="center">
+                                                <Box mt={2} pt={1.5} borderTop="1px dashed #E2E8F0" display="flex" justifyContent="space-between" alignItems="center" gap={1}>
                                                     <Typography variant="caption" color="text.secondary" fontStyle="italic">
-                                                        * Nhấn vào để nhập số điện thoại xác thực và thêm vào tài khoản
+                                                        {c.isOwnedByOtherAccount
+                                                            ? "* Hồ sơ này đã gắn với tài khoản khác. Vui lòng liên hệ quầy tiếp đón nếu cần hỗ trợ."
+                                                            : "* Nhấn vào để nhập số điện thoại xác thực và thêm vào tài khoản"}
                                                     </Typography>
                                                     {c.isAlreadyMine ? (
                                                         <Chip icon={<CheckCircleIcon />} label="Đã liên kết" color="success" size="small" sx={{ fontWeight: 700 }} />
+                                                    ) : c.isOwnedByOtherAccount ? (
+                                                        <Chip label="Đã liên kết tài khoản khác" color="warning" size="small" sx={{ fontWeight: 700 }} />
                                                     ) : (
                                                         <Button size="small" variant="contained" sx={{ bgcolor: "#0088D6", textTransform: "none", fontWeight: 700, borderRadius: 1.5 }}>
                                                             Chọn xác thực &rarr;
@@ -996,7 +1018,8 @@ export default function AddOrLinkPatientProfileModal({
                                                     )}
                                                 </Box>
                                             </Paper>
-                                        ))}
+                                            );
+                                        })}
 
                                         <Box mt={2} display="flex" justifyContent="flex-start">
                                             <Button
@@ -1004,7 +1027,7 @@ export default function AddOrLinkPatientProfileModal({
                                                 startIcon={<ArrowBackIcon />}
                                                 onClick={() => {
                                                     setSelectedCandidate(null);
-                                                    setLinkSubView(patientCode ? "SEARCH_CODE" : "FORGOT_CODE");
+                                                    setLinkSubView(searchOrigin);
                                                 }}
                                                 sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}
                                             >
@@ -1019,7 +1042,11 @@ export default function AddOrLinkPatientProfileModal({
                                             Xác thực quyền sở hữu hồ sơ: {selectedCandidate.fullName}
                                         </Typography>
                                         <Typography variant="body2" color="text.secondary" mb={2}>
-                                            Để bảo vệ quyền riêng tư người bệnh, vui lòng nhập chính xác <b>Số điện thoại</b> đã đăng ký với hồ sơ này (gợi ý: đuôi số <code>{selectedCandidate.maskedPhoneNumber?.slice(-4) || "428"}</code>):
+                                            Để bảo vệ quyền riêng tư người bệnh, vui lòng nhập chính xác <b>Số điện thoại</b> đã đăng ký với hồ sơ này
+                                            {selectedCandidate.maskedPhoneNumber ? (
+                                                <> (gợi ý: <code>{selectedCandidate.maskedPhoneNumber}</code>)</>
+                                            ) : null}
+                                            :
                                         </Typography>
 
                                         {verifyError && (

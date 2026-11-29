@@ -1,10 +1,12 @@
 import { ApiClientError } from '@/lib/api/types';
 import { pushRegistrationManager, PushRegistrationManager } from '@/features/notifications/push-registration';
 import { authApi, AuthApi } from './auth.api';
+import { googleAuthService, GoogleAuthService } from './google-auth.service';
 import {
   AccountInfoResponse,
   AuthResponse,
   ForgotPasswordRequest,
+  GoogleLoginRequest,
   LoginCredentials,
   OtpResponse,
   RegisterRequest,
@@ -24,6 +26,7 @@ export class NonPatientRoleError extends Error {
 
 export interface AuthRepository {
   login(credentials: LoginCredentials): Promise<AccountInfoResponse>;
+  loginWithGoogle(request: GoogleLoginRequest): Promise<AccountInfoResponse>;
   restoreSession(): Promise<AccountInfoResponse | null>;
   logout(): Promise<void>;
   sendOtp(request: SendOtpRequest): Promise<OtpResponse>;
@@ -35,11 +38,39 @@ export interface AuthRepository {
 export function createAuthRepository(
   api: AuthApi = authApi,
   storage: SessionStorage = sessionStorage,
-  pushManager: PushRegistrationManager = pushRegistrationManager
+  pushManager: PushRegistrationManager = pushRegistrationManager,
+  googleAuth: GoogleAuthService = googleAuthService
 ): AuthRepository {
   return {
     async login(credentials: LoginCredentials): Promise<AccountInfoResponse> {
       const rawAuth = (await api.login(credentials)) as unknown;
+      const auth: AuthResponse =
+        rawAuth && typeof rawAuth === 'object' && 'data' in rawAuth && (rawAuth as { data: AuthResponse }).data?.role
+          ? (rawAuth as { data: AuthResponse }).data
+          : (rawAuth as AuthResponse);
+
+      if (!auth || auth.role !== 'ROLE_PATIENT') {
+        await storage.clear();
+        throw new NonPatientRoleError();
+      }
+
+      if (!auth.accessToken) {
+        await storage.clear();
+        throw new Error('Phản hồi đăng nhập thiếu mã phiên bảo mật.');
+      }
+
+      await storage.write(auth.accessToken);
+
+      return {
+        userId: auth.userId,
+        fullName: auth.fullName,
+        phoneNumber: auth.phoneNumber,
+        role: auth.role,
+      };
+    },
+
+    async loginWithGoogle(request: GoogleLoginRequest): Promise<AccountInfoResponse> {
+      const rawAuth = (await api.loginWithGoogle(request)) as unknown;
       const auth: AuthResponse =
         rawAuth && typeof rawAuth === 'object' && 'data' in rawAuth && (rawAuth as { data: AuthResponse }).data?.role
           ? (rawAuth as { data: AuthResponse }).data
@@ -84,11 +115,9 @@ export function createAuthRepository(
         }
         return account;
       } catch (error) {
-        if (error instanceof ApiClientError && error.status === 401) {
+        if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) {
           await storage.clear();
-          return null;
         }
-        await storage.clear();
         return null;
       }
     },
@@ -98,6 +127,12 @@ export function createAuthRepository(
         await pushManager.revokePushRegistration();
       } catch {
         // Best-effort push revocation; do not block user logout
+      }
+
+      try {
+        await googleAuth.signOut();
+      } catch {
+        // Best-effort google signout
       }
 
       try {

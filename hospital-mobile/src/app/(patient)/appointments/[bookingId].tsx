@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ScreenBackButton } from '@/components/common/ScreenBackButton';
 import { bookingApi, BookingApi } from '@/features/booking/booking.api';
 import { Booking } from '@/features/booking/booking.types';
 import { BookingJourney } from '@/features/booking/components/BookingJourney';
@@ -105,10 +106,16 @@ export default function AppointmentDetailScreen({
   }
 
   const canCancel =
-    booking.status === 'PENDING_PAYMENT' || booking.status === 'CONFIRMED';
+    (booking.status === 'PENDING_PAYMENT' || booking.status === 'CONFIRMED') &&
+    !booking.checkedInAt;
 
   return (
-    <ScrollView style={styles.screen} testID="appointment-detail-screen">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="appointment-detail-screen"
+    >
+      <ScreenBackButton fallbackHref="/(patient)/appointments" onPress={onBack} />
       <Text style={styles.title}>Chi tiết phiếu khám {booking.bookingCode}</Text>
 
       {errorMessage ? (
@@ -169,7 +176,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
+  },
+  content: {
     padding: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.xxl,
   },
   center: {
     flex: 1,

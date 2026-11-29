@@ -37,6 +37,7 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
 import { useLocation, useNavigate } from "react-router-dom";
 import axiosInstance from "../../services/AxiosInstance";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 import PaymentQRModal from "../../components/payment/PaymentQRModal";
 
@@ -61,6 +62,7 @@ export default function PaymentPage() {
     const payosOrderCode = queryParams.get("orderCode");
     const [syncingReturn, setSyncingReturn] = useState(false);
     const [returnVerifiedStatus, setReturnVerifiedStatus] = useState(null);
+    const [syncedTxType, setSyncedTxType] = useState(null);
 
     useEffect(() => {
         loadWalletData();
@@ -74,9 +76,12 @@ export default function PaymentPage() {
         setSyncingReturn(true);
         try {
             const res = await axiosInstance.post(`/api/payment/payos/sync/${orderCode}`);
-            const data = res?.data?.data || res?.data || res;
+            const data = unwrapApiData(res, null);
+            setSyncedTxType(data?.transactionType || null);
             if (data?.status === "SUCCESS" && data?.isVerified) {
                 setReturnVerifiedStatus("SUCCESS");
+            } else if (data?.status === "CANCELLED") {
+                setReturnVerifiedStatus("CANCELLED");
             } else if (data?.status === "PENDING") {
                 setReturnVerifiedStatus("PENDING");
             } else {
@@ -96,13 +101,13 @@ export default function PaymentPage() {
         setWalletError("");
         try {
             const meRes = await axiosInstance.get("/api/auth/me").catch(() => null);
-            const user = meRes?.data?.data || meRes?.data || meRes;
+            const user = unwrapApiData(meRes, null);
             if (user?.balance !== undefined) {
                 setBalance(Number(user.balance));
             }
 
             const txRes = await axiosInstance.get("/api/payment/history");
-            const list = (txRes?.data?.data || txRes?.data || (Array.isArray(txRes) ? txRes : []));
+            const list = unwrapApiData(txRes, []);
             setTransactions(Array.isArray(list) ? list : []);
 
             if (Array.isArray(list) && list.length > 0 && user?.balance === undefined) {
@@ -139,7 +144,7 @@ export default function PaymentPage() {
         setLoading(true);
         try {
             const res = await axiosInstance.post(`/api/payment/vietqr/create?amount=${numAmount}&type=DEPOSIT_WALLET`);
-            const data = res?.data?.data || res?.data || res;
+            const data = unwrapApiData(res, null);
             setPaymentModalData(data);
             setOpenQRModal(true);
         } catch (err) {
@@ -185,7 +190,7 @@ export default function PaymentPage() {
                                     Hệ thống đang đối soát đơn hàng <b>#{payosOrderCode}</b> với ngân hàng. Quý khách vui lòng không đóng trình duyệt.
                                 </Typography>
                             </Alert>
-                        ) : (payosCancel === "true" || payosStatus === "CANCELLED") ? (
+                        ) : (payosCancel === "true" || payosStatus === "CANCELLED" || returnVerifiedStatus === "CANCELLED") ? (
                             <Alert
                                 severity="info"
                                 icon={<ErrorIcon fontSize="medium" />}
@@ -226,7 +231,9 @@ export default function PaymentPage() {
                                     Thanh toán thành công qua Cổng PayOS Open Banking!
                                 </Typography>
                                 <Typography variant="body2" color="#166534">
-                                    Đơn hàng <b>#{payosOrderCode}</b> đã được hệ thống và ngân hàng xác thực thành công. Số dư ví viện phí đã được cộng tự động.
+                                    {syncedTxType === "DEPOSIT_WALLET"
+                                        ? <>Đơn hàng <b>#{payosOrderCode}</b> đã được hệ thống và ngân hàng xác thực thành công. Số dư ví viện phí đã được cộng tự động.</>
+                                        : <>Đơn hàng <b>#{payosOrderCode}</b> đã được hệ thống và ngân hàng xác thực thành công.</>}
                                 </Typography>
                             </Alert>
                         ) : (

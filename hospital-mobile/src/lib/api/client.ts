@@ -73,7 +73,11 @@ export function createApiClient(options: CreateApiClientOptions = {}): AxiosInst
       if (error instanceof ApiConfigError) {
         throw error;
       }
-      const axiosError = error as AxiosError<{ code?: number; message?: string }>;
+      const axiosError = error as AxiosError<{
+        code?: number;
+        message?: string;
+        data?: Record<string, string> | unknown;
+      }>;
       const status = axiosError.response?.status ?? 0;
       if (status === 401) {
         await storage.clear();
@@ -81,12 +85,27 @@ export function createApiClient(options: CreateApiClientOptions = {}): AxiosInst
         notifyUnauthorized();
       }
 
-      const serverMessage =
+      const rawData = axiosError.response?.data?.data;
+      const fieldErrorDetails =
+        rawData && typeof rawData === 'object' && !Array.isArray(rawData)
+          ? Object.values(rawData as Record<string, unknown>)
+              .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              .join('; ')
+          : '';
+
+      const baseServerMessage =
         typeof axiosError.response?.data?.message === 'string' && axiosError.response.data.message.trim()
           ? axiosError.response.data.message.trim()
-          : status === 401
+          : '';
+
+      const serverMessage = fieldErrorDetails
+        ? (baseServerMessage && !baseServerMessage.includes(fieldErrorDetails)
+            ? `${baseServerMessage}: ${fieldErrorDetails}`
+            : fieldErrorDetails)
+        : baseServerMessage ||
+          (status === 401
             ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
-            : 'Không thể kết nối tới máy chủ bệnh viện. Vui lòng thử lại.';
+            : 'Không thể kết nối tới máy chủ bệnh viện. Vui lòng thử lại.');
 
       throw new ApiClientError(serverMessage, status, axiosError.response?.data?.code);
     }

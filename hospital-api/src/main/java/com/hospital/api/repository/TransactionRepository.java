@@ -20,6 +20,16 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     Optional<Transaction> findByOrderCode(Long orderCode);
     boolean existsByOrderCode(Long orderCode);
     Optional<Transaction> findFirstByDescriptionContainingAndStatusOrderByCreatedAtDesc(String description, String status);
+    Optional<Transaction> findFirstByBillReferenceAndStatusOrderByCreatedAtDesc(String billReference, String status);
+    Optional<Transaction> findFirstByDescriptionAndStatusOrderByCreatedAtDesc(String description, String status);
+    List<Transaction> findAllByDescriptionAndStatusOrderByCreatedAtDesc(String description, String status);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM Transaction t WHERE t.billReference = :billReference AND t.transactionId <> :transactionId ORDER BY t.createdAt DESC")
+    List<Transaction> findOtherAttemptsByBillReferenceForUpdate(
+            @Param("billReference") String billReference,
+            @Param("transactionId") UUID transactionId
+    );
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Transaction t WHERE t.vnpayTxnRef = :reference")

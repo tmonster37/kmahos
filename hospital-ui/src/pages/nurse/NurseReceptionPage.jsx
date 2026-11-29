@@ -69,6 +69,7 @@ import CloseIcon from "@mui/icons-material/Close";
 
 import axiosInstance from "../../services/AxiosInstance";
 import { formatDateTime, formatDate, formatCurrency } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { printThermalTicket, printReceipt } from "../../utils/printHelper";
 import { BarcodeView } from "../../utils/barcodeGenerator";
 import { speakCashierCall, playChime } from "../../services/voiceService";
@@ -220,9 +221,7 @@ export default function NurseReceptionPage() {
             setQueueLoading(true);
             const queueRes = await axiosInstance.get("/api/nurse/reception/queue");
             setQueueError("");
-            const rawList = Array.isArray(queueRes?.data?.data)
-                ? queueRes.data.data
-                : (Array.isArray(queueRes?.data) ? queueRes.data : []);
+            const rawList = unwrapApiData(queueRes, []);
             if (rawList) {
                 const mapped = rawList.map((item, idx) => ({
                     bookingId: item.bookingId || `BK-${item.queueCode || idx + 1}`,
@@ -264,10 +263,12 @@ export default function NurseReceptionPage() {
                 axiosInstance.get("/api/departments/rooms/all").catch(() => ({ data: [] }))
             ]);
 
-            const deptData = Array.isArray(deptRes.data?.data) ? deptRes.data.data : (Array.isArray(deptRes.data) ? deptRes.data : []);
+            const rawDepts = unwrapApiData(deptRes, []);
+            const deptData = Array.isArray(rawDepts) ? rawDepts : [];
             setDepartments(deptData);
 
-            const roomData = Array.isArray(roomRes.data?.data) ? roomRes.data.data : (Array.isArray(roomRes.data) ? roomRes.data : []);
+            const rawRooms = unwrapApiData(roomRes, []);
+            const roomData = Array.isArray(rawRooms) ? rawRooms : [];
             setAllRooms(roomData);
 
             await fetchQueueOnly();
@@ -401,8 +402,9 @@ export default function NurseReceptionPage() {
 
         try {
             const query = patientLookupQuery.trim();
-            const res = await axiosInstance.get(`/api/patient-profiles?search=${encodeURIComponent(query)}`);
-            const profiles = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+            const res = await axiosInstance.get(`/api/patient-profiles/staff-search?keyword=${encodeURIComponent(query)}`);
+            const rawProfiles = unwrapApiData(res, []);
+            const profiles = (Array.isArray(rawProfiles) ? rawProfiles : []).map(normalizeStaffLookupProfile);
 
             const { foundPatient: matchedPatient, candidateProfiles: matchedCandidates, feedback: fb } = processPatientLookupResults(query, profiles);
             setFoundPatient(matchedPatient);
@@ -418,13 +420,14 @@ export default function NurseReceptionPage() {
 
     // Điền thông tin bệnh nhân cũ vào form tiếp nhận mới
     const handleUseFoundPatient = (patientToUse = null) => {
-        const target = patientToUse || foundPatient;
-        if (!target) return;
+        const rawTarget = patientToUse || foundPatient;
+        if (!rawTarget) return;
+        const target = normalizeStaffLookupProfile(rawTarget);
         setNewProfile(prev => ({
             ...prev,
             fullName: target.fullName || "",
             phoneNumber: target.phoneNumber || "",
-            identityCard: target.identityCard || "",
+            identityCard: target.identityCard || target.identityNumber || "",
             dateOfBirth: target.dateOfBirth ? target.dateOfBirth.slice(0, 10) : "",
             gender: target.gender || "MALE",
             address: target.address || "",
@@ -473,7 +476,7 @@ export default function NurseReceptionPage() {
             };
 
             const res = await axiosInstance.post("/api/nurse/reception/walk-in", payload);
-            const data = res?.data?.data || res?.data;
+            const data = unwrapApiData(res, null);
             walkInKeyRef.current = null; // Reset key sau khi lưu thành công
 
             const newEntry = {
@@ -535,7 +538,7 @@ export default function NurseReceptionPage() {
             };
 
             const res = await axiosInstance.post("/api/nurse/check-in/qr", payload);
-            const data = res?.data?.data || res?.data;
+            const data = unwrapApiData(res, null);
 
             setFeedback({
                 type: "success",
@@ -1753,9 +1756,25 @@ export default function NurseReceptionPage() {
     );
 }
 
+export function normalizeStaffLookupProfile(profile = {}) {
+    const identityCard = profile.identityNumber || profile.identityCard || "";
+    const combinedAddress = [profile.streetAddress, profile.ward, profile.district, profile.province]
+        .filter(Boolean)
+        .join(", ");
+    return {
+        ...profile,
+        identityNumber: profile.identityNumber || identityCard,
+        identityCard,
+        address: profile.address || combinedAddress
+    };
+}
+
 export function processPatientLookupResults(query, profiles = []) {
     const trimmedQuery = (query || "").trim();
-    const cccdMatches = profiles.filter(p => p.identityCard && p.identityCard.trim() === trimmedQuery);
+    const cccdMatches = profiles.filter((p) => {
+        const cccd = (p.identityNumber || p.identityCard || "").trim();
+        return Boolean(cccd) && cccd === trimmedQuery;
+    });
 
     if (cccdMatches.length === 1) {
         return {

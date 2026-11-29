@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ScreenBackButton } from '@/components/common/ScreenBackButton';
 import { bookingApi, BookingApi } from '@/features/booking/booking.api';
 import { SlotReservation } from '@/features/booking/booking.types';
 import { reservationsApi, ReservationsApi } from '@/features/booking/reservations.api';
@@ -23,6 +24,13 @@ export interface SlotReservationScreenProps {
   reservationsService?: ReservationsApi;
   bookingService?: BookingApi;
   onConflictRefresh?: () => Promise<void> | void;
+  bookingContextOverride?: {
+    departmentName?: string;
+    doctorName?: string;
+    scheduleDate?: string;
+    slotTime?: string;
+    roomName?: string;
+  };
 }
 
 export default function SlotReservationScreen({
@@ -31,10 +39,25 @@ export default function SlotReservationScreen({
   reservationsService = reservationsApi,
   bookingService = bookingApi,
   onConflictRefresh,
+  bookingContextOverride,
 }: SlotReservationScreenProps) {
   const router = useRouter();
-  const params = useLocalSearchParams<{ timeSlotId?: string }>();
+  const params = useLocalSearchParams<{
+    timeSlotId?: string;
+    departmentName?: string;
+    doctorName?: string;
+    scheduleDate?: string;
+    slotTime?: string;
+    roomName?: string;
+  }>();
   const timeSlotId = timeSlotIdOverride ?? params.timeSlotId ?? '';
+  const bookingContext = {
+    departmentName: bookingContextOverride?.departmentName ?? params.departmentName,
+    doctorName: bookingContextOverride?.doctorName ?? params.doctorName,
+    scheduleDate: bookingContextOverride?.scheduleDate ?? params.scheduleDate,
+    slotTime: bookingContextOverride?.slotTime ?? params.slotTime,
+    roomName: bookingContextOverride?.roomName ?? params.roomName,
+  };
 
   const [profiles, setProfiles] = useState<PatientProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string>('');
@@ -216,19 +239,62 @@ export default function SlotReservationScreen({
     }
   };
 
+  const selectedProfile = profiles.find((p) => p.patientProfileId === selectedProfileId);
+
   return (
-    <ScrollView style={styles.screen} testID="slot-reservation-screen">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="slot-reservation-screen"
+    >
+      <ScreenBackButton
+        fallbackHref="/(patient)/booking"
+        onPress={() => void handleCancelAndRelease()}
+      />
       <View style={styles.stepHeader}>
         <Text style={styles.stepBadge}>Bước 3 / 3</Text>
         <Text style={styles.stepSubtext}>Quy trình đặt khám</Text>
       </View>
       <Text style={styles.title}>Giữ chỗ & Xác nhận đặt khám</Text>
 
+      {/* Hiển thị tóm tắt lựa chọn đã có từ Bước 1 & Bước 2 */}
+      {(bookingContext.departmentName || bookingContext.doctorName || bookingContext.scheduleDate || bookingContext.slotTime) ? (
+        <View style={styles.summaryCard} testID="booking-selection-summary">
+          <Text style={styles.summaryTitle}>Lịch khám đã chọn</Text>
+          {bookingContext.departmentName ? (
+            <Text style={styles.summaryMeta}>🏥 Chuyên khoa: {bookingContext.departmentName}</Text>
+          ) : null}
+          {bookingContext.doctorName ? (
+            <Text style={styles.summaryMeta}>👨‍⚕️ Bác sĩ: {bookingContext.doctorName}</Text>
+          ) : null}
+          {bookingContext.scheduleDate ? (
+            <Text style={styles.summaryMeta}>📅 Ngày khám: {bookingContext.scheduleDate}</Text>
+          ) : null}
+          {bookingContext.slotTime ? (
+            <Text style={styles.summaryMeta}>⏱️ Khung giờ: {bookingContext.slotTime}</Text>
+          ) : null}
+          {bookingContext.roomName ? (
+            <Text style={styles.summaryMeta}>🚪 Phòng khám: {bookingContext.roomName}</Text>
+          ) : null}
+        </View>
+      ) : null}
+
       {loading ? <ActivityIndicator color={tokens.colors.primary} /> : null}
 
       {conflictMessage ? (
         <View style={styles.conflictBox} testID="slot-conflict-banner">
+          <Text style={styles.conflictTitle}>⚠️ Thông báo giữ chỗ</Text>
           <Text style={styles.conflictText}>{conflictMessage}</Text>
+          <Text style={styles.conflictHint}>
+            Khung giờ này vừa có người đặt hoặc phiên giữ chỗ đã hết hiệu lực. Quý khách vui lòng quay lại chọn khung giờ hoặc ngày khám khác.
+          </Text>
+          <Pressable
+            testID="slot-conflict-back-button"
+            style={styles.conflictBackBtn}
+            onPress={() => router.back()}
+          >
+            <Text style={styles.conflictBackBtnText}>Quay lại chọn khung giờ khác</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -238,22 +304,41 @@ export default function SlotReservationScreen({
         </View>
       ) : null}
 
-      {profiles.map((p) => (
-        <Pressable
-          key={p.patientProfileId}
-          testID={`select-profile-${p.patientProfileId}`}
-          style={[
-            styles.profileChip,
-            selectedProfileId === p.patientProfileId && styles.profileChipActive,
-            submitting && styles.profileChipDisabled,
-          ]}
-          onPress={() => handleSelectProfile(p.patientProfileId)}
-          disabled={submitting}
-          accessibilityState={{ disabled: submitting }}
-        >
-          <Text style={styles.profileName}>{p.fullName}</Text>
-        </Pressable>
-      ))}
+      <Text style={styles.sectionLabel}>Chọn hồ sơ bệnh nhân khám:</Text>
+      <View style={styles.profilesGrid}>
+        {profiles.map((p) => (
+          <Pressable
+            key={p.patientProfileId}
+            testID={`select-profile-${p.patientProfileId}`}
+            style={[
+              styles.profileChip,
+              selectedProfileId === p.patientProfileId && styles.profileChipActive,
+              submitting && styles.profileChipDisabled,
+            ]}
+            onPress={() => handleSelectProfile(p.patientProfileId)}
+            disabled={submitting}
+            accessibilityState={{ disabled: submitting }}
+          >
+            <Text style={styles.profileName}>{p.fullName}</Text>
+            <Text style={styles.profileRelation}>
+              {p.relationship === 'SELF' ? 'Bản thân' : p.relationship || 'Người thân'}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {/* Tóm tắt đúng người khám trước khi gửi */}
+      {selectedProfile ? (
+        <View style={styles.patientSummaryBox} testID="selected-patient-summary">
+          <Text style={styles.patientSummaryHeader}>Tóm tắt người được khám:</Text>
+          <Text style={styles.patientSummaryName} testID="selected-patient-name">{selectedProfile.fullName}</Text>
+          <Text style={styles.patientSummaryDetail} testID="selected-patient-detail">
+            Mối quan hệ: {selectedProfile.relationship === 'SELF' ? 'Bản thân' : `Người thân (${selectedProfile.relationship})`}
+            {selectedProfile.dateOfBirth ? ` • Ngày sinh: ${selectedProfile.dateOfBirth}` : ''}
+            {selectedProfile.gender ? ` • Giới tính: ${selectedProfile.gender === 'MALE' ? 'Nam' : selectedProfile.gender === 'FEMALE' ? 'Nữ' : selectedProfile.gender}` : ''}
+          </Text>
+        </View>
+      ) : null}
 
       {!reservation ? (
         <Pressable
@@ -310,7 +395,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
+  },
+  content: {
     padding: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.xxl,
   },
   stepHeader: {
     flexDirection: 'row',
@@ -337,15 +425,102 @@ const styles = StyleSheet.create({
     color: tokens.colors.primaryDark,
     marginBottom: tokens.spacing.md,
   },
+  summaryCard: {
+    backgroundColor: tokens.colors.surface,
+    borderWidth: 1,
+    borderColor: tokens.colors.primaryBorder,
+    borderRadius: tokens.radius.md,
+    padding: tokens.spacing.md,
+    marginBottom: tokens.spacing.md,
+  },
+  summaryTitle: {
+    fontSize: tokens.typography.subtitle,
+    fontWeight: '700',
+    color: tokens.colors.primary,
+    marginBottom: tokens.spacing.xs,
+  },
+  summaryMeta: {
+    fontSize: tokens.typography.caption,
+    color: tokens.colors.textSecondary,
+    marginBottom: 2,
+  },
   conflictBox: {
     backgroundColor: tokens.colors.warningBg,
     padding: tokens.spacing.md,
     borderRadius: tokens.radius.sm,
+    borderWidth: 1,
+    borderColor: tokens.colors.warningBorder,
     marginBottom: tokens.spacing.md,
+  },
+  conflictTitle: {
+    fontSize: tokens.typography.body,
+    fontWeight: '700',
+    color: tokens.colors.warning,
+    marginBottom: tokens.spacing.xs,
   },
   conflictText: {
     color: tokens.colors.warning,
     fontWeight: '600',
+    marginBottom: tokens.spacing.xs,
+  },
+  conflictHint: {
+    fontSize: tokens.typography.caption,
+    color: tokens.colors.textSecondary,
+    marginBottom: tokens.spacing.sm,
+  },
+  conflictBackBtn: {
+    backgroundColor: tokens.colors.surface,
+    borderWidth: 1,
+    borderColor: tokens.colors.warning,
+    borderRadius: tokens.radius.sm,
+    paddingVertical: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    alignItems: 'center',
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  conflictBackBtnText: {
+    color: tokens.colors.warning,
+    fontWeight: '700',
+  },
+  sectionLabel: {
+    fontSize: tokens.typography.body,
+    fontWeight: '700',
+    color: tokens.colors.textPrimary,
+    marginBottom: tokens.spacing.xs,
+    marginTop: tokens.spacing.xs,
+  },
+  profilesGrid: {
+    marginBottom: tokens.spacing.sm,
+  },
+  profileRelation: {
+    fontSize: tokens.typography.small,
+    color: tokens.colors.textMuted,
+    marginTop: 2,
+  },
+  patientSummaryBox: {
+    backgroundColor: tokens.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: tokens.colors.primaryBorder,
+    borderRadius: tokens.radius.sm,
+    padding: tokens.spacing.md,
+    marginBottom: tokens.spacing.md,
+  },
+  patientSummaryHeader: {
+    fontSize: tokens.typography.small,
+    fontWeight: '700',
+    color: tokens.colors.primary,
+    marginBottom: 2,
+  },
+  patientSummaryName: {
+    fontSize: tokens.typography.subtitle,
+    fontWeight: '700',
+    color: tokens.colors.primaryDark,
+    marginBottom: 2,
+  },
+  patientSummaryDetail: {
+    fontSize: tokens.typography.caption,
+    color: tokens.colors.textSecondary,
   },
   errorBox: {
     backgroundColor: tokens.colors.dangerBg,

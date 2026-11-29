@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { billingApi, BillingApi } from '@/features/billing/billing.api';
 import { PendingBill } from '@/features/billing/billing.types';
@@ -56,7 +63,8 @@ export default function BillDetailScreen({
   if (loading) {
     return (
       <View style={styles.center} testID="bill-detail-loading">
-        <ActivityIndicator color={tokens.colors.primary} />
+        <ActivityIndicator color={tokens.colors.primary} size="large" />
+        <Text style={styles.loadingText}>Đang tải chi tiết hóa đơn...</Text>
       </View>
     );
   }
@@ -67,14 +75,45 @@ export default function BillDetailScreen({
         <Text style={styles.errorText}>
           {errorMessage ?? 'Không tìm thấy hóa đơn.'}
         </Text>
+        <Pressable
+          testID="bill-detail-retry-button"
+          style={styles.retryBtn}
+          onPress={() => void loadBill()}
+          accessibilityRole="button"
+        >
+          <Text style={styles.retryBtnText}>Thử lại</Text>
+        </Pressable>
+        <Pressable
+          style={styles.backBtn}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+        >
+          <Text style={styles.backBtnText}>Quay lại danh sách</Text>
+        </Pressable>
       </View>
     );
   }
 
   return (
-    <ScrollView style={styles.screen} testID="bill-detail-screen">
-      <Text style={styles.title}>Chi tiết hóa đơn viện phí</Text>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="bill-detail-screen"
+    >
+      <View style={styles.headerRow}>
+        <Pressable
+          style={styles.headerBackBtn}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại danh sách hóa đơn"
+        >
+          <Text style={styles.headerBackBtnText}>← Quay lại</Text>
+        </Pressable>
+        <Text style={styles.title}>Chi tiết hóa đơn viện phí</Text>
+      </View>
+
       <BillSummary bill={bill} />
+
       <PaymentCheckout
         bill={bill}
         paymentService={paymentService}
@@ -94,22 +133,64 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
+  },
+  content: {
     padding: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.xxl,
+  },
+  headerRow: {
+    marginBottom: tokens.spacing.md,
+  },
+  headerBackBtn: {
+    marginBottom: tokens.spacing.xs,
+    alignSelf: 'flex-start',
+  },
+  headerBackBtnText: {
+    fontSize: tokens.typography.caption,
+    color: tokens.colors.primary,
+    fontWeight: '600',
+  },
+  title: {
+    fontSize: tokens.typography.title,
+    fontWeight: '700',
+    color: tokens.colors.primaryDark,
   },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: tokens.spacing.xl,
+    backgroundColor: tokens.colors.background,
   },
-  title: {
-    fontSize: tokens.typography.title,
-    fontWeight: '700',
-    color: tokens.colors.primaryDark,
-    marginBottom: tokens.spacing.md,
+  loadingText: {
+    marginTop: tokens.spacing.sm,
+    fontSize: tokens.typography.body,
+    color: tokens.colors.textSecondary,
   },
   errorText: {
     color: tokens.colors.danger,
+    fontSize: tokens.typography.body,
+    textAlign: 'center',
+    marginBottom: tokens.spacing.md,
+  },
+  retryBtn: {
+    backgroundColor: tokens.colors.primary,
+    paddingVertical: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.xl,
+    borderRadius: tokens.radius.sm,
+    marginBottom: tokens.spacing.sm,
+  },
+  retryBtnText: {
+    color: tokens.colors.surface,
+    fontWeight: '600',
+    fontSize: tokens.typography.body,
+  },
+  backBtn: {
+    paddingVertical: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+  },
+  backBtnText: {
+    color: tokens.colors.textSecondary,
+    fontSize: tokens.typography.caption,
   },
 });
-

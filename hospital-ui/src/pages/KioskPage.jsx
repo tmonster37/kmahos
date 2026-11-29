@@ -54,7 +54,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 
 import axiosInstance from '../services/AxiosInstance';
 import ThermalTicketModal from '../components/kiosk/ThermalTicketModal';
-import { createBookingPayment, getVerifiedPayment } from '../services/bookingPayment';
+import { createKioskBookingPayment, getVerifiedKioskPayment } from '../services/bookingPayment';
 import designTokens from '../theme/designTokens';
 import { formatCurrency } from '../utils/formatters';
 
@@ -240,10 +240,10 @@ export default function KioskPage() {
         data.queueCode = data.bookingQueueCode;
       }
       if (requestPayment && !data.isPaid && Number(data.price) > 0) {
-        // Allocate the unpaid booking/ticket first, then create its real payment order.
+        // Allocate the unpaid booking/ticket first, then create its real payment order via public kiosk endpoint.
         const bookingRes = await axiosInstance.get('/api/bookings/code/' + encodeURIComponent(data.bookingCode));
         const booking = bookingRes?.data?.data || bookingRes?.data || bookingRes;
-        setKioskPayment(await createBookingPayment(axiosInstance, booking));
+        setKioskPayment(await createKioskBookingPayment(axiosInstance, booking));
         setOpenQrModal(true);
       } else {
         setOpenTicketModal(true);
@@ -302,7 +302,7 @@ export default function KioskPage() {
           setUnpaidCheckInData(data);
           setKioskPayment(null);
           setOpenCheckInPayModal(true);
-          setKioskPayment(await createBookingPayment(axiosInstance, data));
+          setKioskPayment(await createKioskBookingPayment(axiosInstance, data));
         }
       }
     } catch (err) {
@@ -321,7 +321,7 @@ export default function KioskPage() {
     session.checking = true;
     try {
       setPayingKiosk(true);
-      const verified = await getVerifiedPayment(axiosInstance, kioskPayment);
+      const verified = await getVerifiedKioskPayment(axiosInstance, pendingBooking.bookingCode, kioskPayment);
       if (session.cancelled) return;
       if (!verified) {
         setSuccessMsg('Đang chờ ngân hàng xác nhận. Phiếu vẫn ở hàng đợi quầy.');

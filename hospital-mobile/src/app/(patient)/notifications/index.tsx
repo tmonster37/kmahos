@@ -7,12 +7,15 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
+import { ScreenBackButton } from '@/components/common/ScreenBackButton';
 import { NotificationList } from '@/features/notifications/components/NotificationList';
 import {
   notificationsApi,
   NotificationsApi,
 } from '@/features/notifications/notifications.api';
 import { PatientNotification } from '@/features/notifications/notifications.types';
+import { resolveSafeNotificationRoute } from '@/features/notifications/push-registration';
 import { tokens } from '@/theme/tokens';
 
 export interface NotificationsInboxScreenProps {
@@ -22,6 +25,7 @@ export interface NotificationsInboxScreenProps {
 export default function NotificationsInboxScreen({
   service = notificationsApi,
 }: NotificationsInboxScreenProps) {
+  const router = useRouter();
   const [notifications, setNotifications] = useState<PatientNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -83,10 +87,60 @@ export default function NotificationsInboxScreen({
     }
   };
 
+  const handleItemPress = (item: PatientNotification) => {
+    if (!item.isRead) {
+      void handleMarkOneRead(item.notificationId);
+    }
+
+    let targetRoute = '/(patient)/notifications';
+    const rawTarget = (item as any).targetUrl || (item as any).deepLink;
+    if (rawTarget) {
+      targetRoute = resolveSafeNotificationRoute(rawTarget);
+    } else {
+      const type = (item.type || '').toUpperCase();
+      switch (type) {
+        case 'APPOINTMENT':
+        case 'BOOKING':
+        case 'REMINDER':
+        case 'QUEUE':
+        case 'QUEUE_ALERT':
+          targetRoute = '/(patient)/appointments';
+          break;
+        case 'RECORD':
+        case 'EXAM':
+        case 'EXAMINATION_START':
+        case 'TEST':
+        case 'PRESCRIPTION':
+          targetRoute = '/(patient)/records';
+          break;
+        case 'BILL':
+        case 'PAYMENT':
+        case 'INVOICE':
+          targetRoute = '/(patient)/bills';
+          break;
+        case 'PROFILE':
+          targetRoute = '/(patient)/profiles';
+          break;
+        default:
+          targetRoute = '/(patient)/notifications';
+          break;
+      }
+    }
+
+    if (targetRoute && targetRoute !== '/(patient)/notifications') {
+      router.push(targetRoute as any);
+    }
+  };
+
   const hasUnread = notifications.some((item) => !item.isRead);
 
   return (
-    <ScrollView style={styles.screen} testID="notifications-inbox-screen">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="notifications-inbox-screen"
+    >
+      <ScreenBackButton fallbackHref="/(patient)" />
       <View style={styles.headerRow}>
         <Text style={styles.title}>Hộp thư thông báo</Text>
         {hasUnread ? (
@@ -131,6 +185,7 @@ export default function NotificationsInboxScreen({
           notifications={notifications}
           onMarkRead={(id) => void handleMarkOneRead(id)}
           markingId={markingId}
+          onPressItem={handleItemPress}
         />
       ) : null}
     </ScrollView>
@@ -141,7 +196,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
+  },
+  content: {
     padding: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.xxl,
   },
   headerRow: {
     flexDirection: 'row',

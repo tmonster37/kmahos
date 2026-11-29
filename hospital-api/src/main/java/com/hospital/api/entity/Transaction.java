@@ -80,6 +80,28 @@ public class Transaction extends BaseEntity {
     @Column(name = "webhook_reference", length = 100)
     private String webhookReference; // Mã tham chiếu giao dịch ngân hàng / PayOS
 
+    @Column(name = "bill_reference", length = 120)
+    private String billReference; // Canonical patient bill ID; legacy rows stay null and are not inferred
+
+    @Column(name = "payos_checkout_url", columnDefinition = "TEXT")
+    private String payosCheckoutUrl;
+
+    @Column(name = "payos_qr_code", columnDefinition = "TEXT")
+    private String payosQrCode;
+
+    @Column(name = "payos_bank_bin", length = 20)
+    private String payosBankBin;
+
+    @Column(name = "payos_account_number", length = 40)
+    private String payosAccountNumber;
+
+    @Column(name = "payos_account_name", length = 150)
+    private String payosAccountName;
+
+    @Column(name = "manual_reconciliation_required", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean manualReconciliationRequired = false;
+
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 }

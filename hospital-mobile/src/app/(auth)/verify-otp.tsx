@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,13 +11,16 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrandHeader } from '@/components/brand/BrandHeader';
 import { authRepository } from '@/features/auth/auth.repository';
 import { authFlowStore } from '@/features/auth/registration.store';
+import { useOptionalAuth } from '@/features/auth/use-auth';
 import { tokens } from '@/theme/tokens';
 
 export default function VerifyOtpScreen() {
   const router = useRouter();
+  const authCtx = useOptionalAuth();
   const params = useLocalSearchParams<{
     flow?: string;
     email?: string;
@@ -38,6 +43,9 @@ export default function VerifyOtpScreen() {
     const timer = setInterval(() => {
       setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
+    if (typeof (timer as any)?.unref === 'function') {
+      (timer as any).unref();
+    }
     return () => clearInterval(timer);
   }, [cooldown]);
 
@@ -94,28 +102,22 @@ export default function VerifyOtpScreen() {
           return;
         }
 
-        await authRepository.register({
+        const registerPayload = {
           fullName: pending.fullName,
           phoneNumber: pending.phoneNumber,
           email: pending.email,
           password: pending.password,
-        });
+        };
+        if (authCtx) {
+          await authCtx.register(registerPayload);
+        } else {
+          await authRepository.register(registerPayload);
+        }
 
         authFlowStore.clear();
         router.replace('/(patient)');
       } else {
-        const isOtpValid = await authRepository.verifyOtp({
-          email: email || undefined,
-          phoneNumber: phoneNumber || undefined,
-          otpCode: trimmedOtp,
-          purpose: 'ACCOUNT_RECOVERY',
-        });
-
-        if (!isOtpValid) {
-          setErrorMessage('Mã xác thực OTP không chính xác hoặc đã hết hạn.');
-          return;
-        }
-
+        // Không tiêu thụ mã OTP single-use ở bước này vì /api/auth/forgot-password sẽ xác thực và đánh dấu đã dùng
         router.replace({
           pathname: '/(auth)/forgot-password' as any,
           params: { step: 'newPassword', otpCode: trimmedOtp, email, phoneNumber },
@@ -139,99 +141,123 @@ export default function VerifyOtpScreen() {
       : 'thông tin liên hệ của bạn';
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} testID="verify-otp-screen">
-      <View style={styles.card}>
-        <BrandHeader
-          title="Xác Thực Mã OTP"
-          subtitle={`Mã xác thực gồm 6 chữ số đã được gửi tới ${maskedTarget}. Mã có hiệu lực trong 5 phút.`}
-          logoSize={48}
-          align="center"
-        />
-
-        {errorMessage ? (
-          <View style={styles.errorBox} accessibilityRole="alert">
-            <Text style={styles.errorText} testID="verify-otp-error">
-              {errorMessage}
-            </Text>
-          </View>
-        ) : null}
-
-        {successInfo ? (
-          <View style={styles.successBox}>
-            <Text style={styles.successText}>{successInfo}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Nhập mã xác thực OTP (6 chữ số) *</Text>
-          <TextInput
-            testID="otp-code-input"
-            accessibilityLabel="Mã OTP 6 số"
-            style={styles.otpInput}
-            value={otpCode}
-            onChangeText={(text) => {
-              setOtpCode(text.replace(/[^0-9]/g, '').slice(0, 6));
-              if (errorMessage) setErrorMessage(null);
-            }}
-            keyboardType="number-pad"
-            maxLength={6}
-            placeholder="123456"
-            placeholderTextColor={tokens.colors.textMuted}
-            editable={!submitting}
+    <SafeAreaView style={styles.keyboardContainer} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        testID="verify-otp-screen"
+      >
+      <ScrollView
+        contentContainerStyle={styles.scrollContainer}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.card}>
+          <BrandHeader
+            title="Xác Thực Mã OTP"
+            subtitle={`Mã xác thực gồm 6 chữ số đã được gửi tới ${maskedTarget}. Mã có hiệu lực trong 5 phút.`}
+            logoSize={48}
+            align="center"
           />
+
+          {errorMessage ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Text style={styles.errorText} testID="verify-otp-error">
+                {errorMessage}
+              </Text>
+            </View>
+          ) : null}
+
+          {successInfo ? (
+            <View style={styles.successBox}>
+              <Text style={styles.successText}>{successInfo}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Nhập mã xác thực OTP (6 chữ số) *</Text>
+            <TextInput
+              testID="otp-code-input"
+              accessibilityLabel="Mã OTP 6 số"
+              style={[styles.otpInput, errorMessage && styles.inputError]}
+              value={otpCode}
+              onChangeText={(text) => {
+                setOtpCode(text.replace(/[^0-9]/g, '').slice(0, 6));
+                if (errorMessage) setErrorMessage(null);
+              }}
+              keyboardType="number-pad"
+              maxLength={6}
+              returnKeyType="done"
+              onSubmitEditing={() => void handleVerify()}
+              placeholder="123456"
+              placeholderTextColor={tokens.colors.textMuted}
+              editable={!submitting}
+            />
+          </View>
+
+          <Pressable
+            testID="verify-otp-submit-button"
+            accessibilityRole="button"
+            accessibilityLabel="Xác nhận mã OTP"
+            style={[styles.button, submitting && styles.buttonDisabled]}
+            onPress={handleVerify}
+            disabled={submitting}
+          >
+            {submitting ? (
+              <ActivityIndicator color={tokens.colors.surface} />
+            ) : (
+              <Text style={styles.buttonText}>
+                {flow === 'register' ? 'Xác nhận & Hoàn tất đăng ký' : 'Xác nhận mã OTP'}
+              </Text>
+            )}
+          </Pressable>
+
+          <View style={styles.resendContainer}>
+            {cooldown > 0 ? (
+              <Text style={styles.cooldownText} testID="resend-cooldown-text">
+                Gửi lại mã sau: <Text style={styles.cooldownNumber}>{cooldown}s</Text>
+              </Text>
+            ) : (
+              <Pressable
+                testID="resend-otp-button"
+                onPress={handleResendOtp}
+                disabled={resending}
+                style={styles.minTouchTarget}
+                accessibilityRole="button"
+                accessibilityLabel="Gửi lại mã OTP"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                {resending ? (
+                  <ActivityIndicator size="small" color={tokens.colors.primary} />
+                ) : (
+                  <Text style={styles.resendButtonText}>Gửi lại mã OTP</Text>
+                )}
+              </Pressable>
+            )}
+          </View>
+
+          <Pressable
+            testID="back-to-auth-link"
+            style={styles.backLink}
+            onPress={() => router.push((flow === 'register' ? '/(auth)/register' : '/(auth)/login') as any)}
+            disabled={submitting}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+          >
+            <Text style={styles.backLinkText}>Quay lại</Text>
+          </Pressable>
         </View>
-
-        <Pressable
-          testID="verify-otp-submit-button"
-          accessibilityRole="button"
-          style={[styles.button, submitting && styles.buttonDisabled]}
-          onPress={handleVerify}
-          disabled={submitting}
-        >
-          {submitting ? (
-            <ActivityIndicator color={tokens.colors.surface} />
-          ) : (
-            <Text style={styles.buttonText}>
-              {flow === 'register' ? 'Xác nhận & Hoàn tất đăng ký' : 'Xác nhận mã OTP'}
-            </Text>
-          )}
-        </Pressable>
-
-        <View style={styles.resendContainer}>
-          {cooldown > 0 ? (
-            <Text style={styles.cooldownText} testID="resend-cooldown-text">
-              Gửi lại mã sau: <Text style={styles.cooldownNumber}>{cooldown}s</Text>
-            </Text>
-          ) : (
-            <Pressable
-              testID="resend-otp-button"
-              onPress={handleResendOtp}
-              disabled={resending}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              {resending ? (
-                <ActivityIndicator size="small" color={tokens.colors.primary} />
-              ) : (
-                <Text style={styles.resendButtonText}>Gửi lại mã OTP</Text>
-              )}
-            </Pressable>
-          )}
-        </View>
-
-        <Pressable
-          testID="back-to-auth-link"
-          style={styles.backLink}
-          onPress={() => router.push((flow === 'register' ? '/(auth)/register' : '/(auth)/login') as any)}
-          disabled={submitting}
-        >
-          <Text style={styles.backLinkText}>Quay lại</Text>
-        </Pressable>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardContainer: {
+    flex: 1,
+    backgroundColor: tokens.colors.background,
+  },
   scrollContainer: {
     flexGrow: 1,
     justifyContent: 'center',
@@ -299,6 +325,9 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.colors.surface,
     minHeight: 52,
   },
+  inputError: {
+    borderColor: tokens.colors.danger,
+  },
   button: {
     marginTop: tokens.spacing.sm,
     backgroundColor: tokens.colors.primary,
@@ -319,8 +348,13 @@ const styles = StyleSheet.create({
   resendContainer: {
     marginTop: tokens.spacing.lg,
     alignItems: 'center',
-    minHeight: 36,
+    minHeight: 44,
     justifyContent: 'center',
+  },
+  minTouchTarget: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
   },
   cooldownText: {
     fontSize: tokens.typography.caption,

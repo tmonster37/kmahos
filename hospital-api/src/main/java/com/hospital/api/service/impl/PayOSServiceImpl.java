@@ -51,7 +51,14 @@ public class PayOSServiceImpl implements PayOSService {
 
     @Override
     public PayOSLinkResponse createPaymentLink(Long orderCode, BigDecimal amount, String description, String buyerName, String buyerPhone, java.util.List<com.hospital.api.dto.request.PayOSItemRequest> items) {
+        return createPaymentLink(orderCode, amount, description, buyerName, buyerPhone, items, null, null);
+    }
+
+    @Override
+    public PayOSLinkResponse createPaymentLink(Long orderCode, BigDecimal amount, String description, String buyerName, String buyerPhone, java.util.List<com.hospital.api.dto.request.PayOSItemRequest> items, String customReturnUrl, String customCancelUrl) {
         long amountLong = amount.longValue();
+        String effectiveReturnUrl = (customReturnUrl != null && !customReturnUrl.isBlank()) ? customReturnUrl.trim() : payOSConfig.returnUrl;
+        String effectiveCancelUrl = (customCancelUrl != null && !customCancelUrl.isBlank()) ? customCancelUrl.trim() : payOSConfig.cancelUrl;
 
         // Use the same compact reference for every bank and the fallback QR.
         // Full booking/invoice text remains in the local Transaction description.
@@ -61,18 +68,18 @@ public class PayOSServiceImpl implements PayOSService {
             try {
                 String signature = payOSConfig.createPaymentLinkSignature(
                         amountLong,
-                        payOSConfig.cancelUrl,
+                        effectiveCancelUrl,
                         cleanDesc,
                         orderCode,
-                        payOSConfig.returnUrl
+                        effectiveReturnUrl
                 );
 
                 Map<String, Object> requestBody = new HashMap<>();
                 requestBody.put("orderCode", orderCode);
                 requestBody.put("amount", amountLong);
                 requestBody.put("description", cleanDesc);
-                requestBody.put("returnUrl", payOSConfig.returnUrl);
-                requestBody.put("cancelUrl", payOSConfig.cancelUrl);
+                requestBody.put("returnUrl", effectiveReturnUrl);
+                requestBody.put("cancelUrl", effectiveCancelUrl);
                 requestBody.put("signature", signature);
 
                 if (items != null && !items.isEmpty()) {
@@ -104,7 +111,7 @@ public class PayOSServiceImpl implements PayOSService {
                     String code = root.path("code").asText("");
                     if ("00".equals(code)) {
                         JsonNode data = root.path("data");
-                        log.info("Khởi tạo PayOS Payment Link thành công cho orderCode: {}", orderCode);
+                        log.info("Khởi tạo PayOS Payment Link thành công");
                         return new PayOSLinkResponse(
                                 orderCode,
                                 data.path("paymentLinkId").asText(),
@@ -154,9 +161,9 @@ public class PayOSServiceImpl implements PayOSService {
         }
 
         // Chế độ Giả lập an toàn DÀNH RIÊNG cho môi trường Development / Test cục bộ
-        log.warn("[PayOS DEV-SIMULATION] Sinh VietQR mô phỏng thanh toán cho orderCode: {}. Tuyệt đối không dùng cho Production!", orderCode);
+        log.warn("[PayOS DEV-SIMULATION] Sinh VietQR mô phỏng thanh toán. Tuyệt đối không dùng cho Production!");
         String vietQrUrl = payOSConfig.generateVietQRUrl(amountLong, cleanDesc);
-        String fallbackCheckoutUrl = String.format("%s?orderCode=%d&status=PENDING&method=VIETQR", payOSConfig.returnUrl, orderCode);
+        String fallbackCheckoutUrl = String.format("%s?orderCode=%d&status=PENDING&method=VIETQR", effectiveReturnUrl, orderCode);
 
         return new PayOSLinkResponse(
                 orderCode,

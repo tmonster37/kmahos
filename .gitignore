@@ -52,6 +52,21 @@ playwright.config.*
 **/mockito-extensions/
 hospital-mobile/scripts/
 
+# Ngoại lệ theo dõi bộ test, mock, fixture và cấu hình Jest của hospital-mobile
+!hospital-mobile/jest.config.*
+!hospital-mobile/src/test/
+!hospital-mobile/src/test/**
+!hospital-mobile/src/**/__tests__/
+!hospital-mobile/src/**/__tests__/**
+!hospital-mobile/**/*.test.*
+
+# Ngoại lệ theo dõi bộ test và fixture của hospital-ui
+!hospital-ui/src/test/
+!hospital-ui/src/test/**
+!hospital-ui/src/**/__tests__/
+!hospital-ui/src/**/__tests__/**
+!hospital-ui/**/*.test.*
+
 # ------------------------------------------------------------------------------
 # 3. THƯ VIỆN PHỤ THUỘC & SẢN PHẨM BUILD (DEPENDENCIES & BUILD OUTPUTS)
 # ------------------------------------------------------------------------------

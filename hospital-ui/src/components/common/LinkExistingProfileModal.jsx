@@ -33,6 +33,7 @@ import ContactPhoneIcon from "@mui/icons-material/ContactPhone";
 import { bookingApi } from "../../services/bookingApi";
 import { VIETNAM_PROVINCES_34 } from "../../utils/administrativeDivisions";
 import { formatDate } from "../../utils/formatters";
+import { unwrapApiData, parseBirthDateOrYearInput } from "../../utils/apiResponse";
 
 export default function LinkExistingProfileModal({ open, onClose, onSuccess }) {
     // Tab: 0: Tìm bằng Mã bệnh nhân (Hình 2.16), 1: Tìm khi quên mã (Hình 2.17)
@@ -100,11 +101,8 @@ export default function LinkExistingProfileModal({ open, onClose, onSuccess }) {
         setSearching(true);
         try {
             const res = await bookingApi.searchProfileByCode(clean);
-            if (res.data?.data) {
-                setCandidates([res.data.data]);
-            } else {
-                setCandidates([]);
-            }
+            const matched = unwrapApiData(res);
+            setCandidates(matched ? [matched] : []);
             setHasSearched(true);
         } catch (err) {
             console.error("Lỗi tìm kiếm hồ sơ theo mã:", err);
@@ -127,8 +125,9 @@ export default function LinkExistingProfileModal({ open, onClose, onSuccess }) {
             setErrorMessage("Vui lòng nhập đầy đủ họ và tên bệnh nhân!");
             return;
         }
-        if (!infoForm.dateOfBirth) {
-            setErrorMessage("Vui lòng chọn ngày tháng năm sinh của bệnh nhân!");
+        const parsedBirth = parseBirthDateOrYearInput(infoForm.dateOfBirth);
+        if (parsedBirth.error) {
+            setErrorMessage(parsedBirth.error);
             return;
         }
 
@@ -136,17 +135,19 @@ export default function LinkExistingProfileModal({ open, onClose, onSuccess }) {
         try {
             const payload = {
                 fullName: infoForm.fullName.trim(),
-                dateOfBirth: infoForm.dateOfBirth,
+                dateOfBirth: parsedBirth.dateOfBirth,
+                birthYear: parsedBirth.birthYear,
                 gender: infoForm.gender,
                 identityNumber: infoForm.identityNumber?.trim() || null,
                 province: infoForm.province?.trim() || null
             };
             const res = await bookingApi.searchProfilesByInfo(payload);
-            const data = res.data?.data || [];
+            const rawData = unwrapApiData(res, []);
+            const data = Array.isArray(rawData) ? rawData : [];
             setCandidates(data);
             setHasSearched(true);
             if (data.length === 0) {
-                setErrorMessage("Không tìm thấy hồ sơ nào khớp với thông tin đã nhập. Vui lòng kiểm tra lại họ tên, ngày sinh hoặc số CCCD.");
+                setErrorMessage("Không tìm thấy hồ sơ nào khớp với thông tin đã nhập. Vui lòng kiểm tra lại họ tên, ngày/năm sinh hoặc số CCCD.");
             }
         } catch (err) {
             console.error("Lỗi tìm kiếm theo thông tin:", err);
@@ -176,7 +177,7 @@ export default function LinkExistingProfileModal({ open, onClose, onSuccess }) {
                 verificationPhoneNumber: cleanPhone
             };
             const res = await bookingApi.verifyAndLinkProfile(payload);
-            const linkedProfile = res.data?.data;
+            const linkedProfile = unwrapApiData(res);
             handleClose();
             if (onSuccess) {
                 onSuccess(linkedProfile, "Liên kết hồ sơ bệnh nhân thành công! Toàn bộ lịch sử khám đã được đồng bộ.");

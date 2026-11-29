@@ -53,6 +53,7 @@ import FemaleIcon from "@mui/icons-material/Female";
 import { useAuth } from "../../context/AuthContext";
 import axiosInstance from "../../services/AxiosInstance";
 import { formatDate, formatDateTime, formatCurrency, isValidPhoneNumber, isValidIdentityNumber, isValidHealthInsurance } from "../../utils/formatters";
+import { unwrapApiData, isStrictPastIsoDate } from "../../utils/apiResponse";
 import PatientProfileDetailModal from "../../components/common/PatientProfileDetailModal";
 import ElectronicMedicalRecordModal from "../../components/common/ElectronicMedicalRecordModal";
 import designTokens from "../../theme/designTokens";
@@ -113,7 +114,7 @@ export default function PatientManagePage() {
         setErrorMsg("");
         try {
             const res = await axiosInstance.get("/api/admin/patients");
-            const raw = res?.data !== undefined ? res.data : res;
+            const raw = unwrapApiData(res, []);
             const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.content) ? raw.content : []);
             setPatients(list);
         } catch (err) {
@@ -186,6 +187,16 @@ export default function PatientManagePage() {
 
         if (!formData.dateOfBirth) {
             setFormError("Vui lòng chọn ngày tháng năm sinh!");
+            return;
+        }
+
+        const dobCheck = isStrictPastIsoDate(formData.dateOfBirth);
+        if (!dobCheck.valid) {
+            setFormError(
+                dobCheck.reason === "TOO_OLD"
+                    ? "Năm sinh không hợp lệ (vượt quá 130 tuổi)!"
+                    : "Ngày sinh phải là ngày trong quá khứ!"
+            );
             return;
         }
 
@@ -679,7 +690,7 @@ export default function PatientManagePage() {
                                                 </Box>
                                             </TableCell>
                                             <TableCell sx={{ fontWeight: 600, color: "#334155", fontFamily: "monospace", fontSize: "0.85rem" }}>
-                                                {p.phoneNumber}
+                                                {p.phoneNumber || "---"}
                                             </TableCell>
                                             <TableCell>
                                                 <Typography variant="body2" fontSize="0.82rem" fontWeight={600} color="#334155" sx={{ fontFamily: "monospace" }}>

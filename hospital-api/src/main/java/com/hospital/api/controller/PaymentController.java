@@ -174,7 +174,12 @@ public class PaymentController {
         if (requestBody == null || requestBody.billId() == null || requestBody.billId().isBlank()) {
             throw new com.hospital.api.exception.AppException("Mã hóa đơn (billId) không được để trống", org.springframework.http.HttpStatus.BAD_REQUEST);
         }
-        PaymentGatewayResponse response = paymentService.createPatientPayOSPaymentLink(userPrincipal.getId(), requestBody.billId().trim());
+        PaymentGatewayResponse response = paymentService.createPatientPayOSPaymentLink(
+                userPrincipal.getId(),
+                requestBody.billId().trim(),
+                requestBody.returnUrl(),
+                requestBody.cancelUrl()
+        );
         return ResponseEntity.ok(ApiResponse.ok(response, "Khởi tạo link thanh toán PayOS cho hóa đơn thành công"));
     }
 

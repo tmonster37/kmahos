@@ -1,43 +1,76 @@
+
 package com.hospital.api.service.impl;
 
+import com.hospital.api.constant.BookingStatus;
+import com.hospital.api.dto.request.FindPatientByInfoRequest;
+import com.hospital.api.dto.request.LinkPatientProfileRequest;
 import com.hospital.api.dto.request.PatientProfileRequest;
+import com.hospital.api.dto.response.PatientLinkSummaryResponse;
+import com.hospital.api.dto.response.PatientProfileLookupResponse;
 import com.hospital.api.dto.response.PatientProfileResponse;
 import com.hospital.api.entity.Account;
+import com.hospital.api.entity.MedicalExaminationRecord;
 import com.hospital.api.entity.PatientProfile;
 import com.hospital.api.exception.AppException;
 import com.hospital.api.repository.AccountRepository;
+import com.hospital.api.repository.BookingRepository;
+import com.hospital.api.repository.MedicalExaminationRecordRepository;
 import com.hospital.api.repository.PatientProfileRepository;
 import com.hospital.api.service.PatientProfileService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.UUID;
-
-import com.hospital.api.dto.response.PatientProfileLookupResponse;
-import com.hospital.api.entity.MedicalExaminationRecord;
-import com.hospital.api.repository.MedicalExaminationRecordRepository;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-
-import com.hospital.api.dto.request.FindPatientByInfoRequest;
-import com.hospital.api.dto.request.LinkPatientProfileRequest;
-import com.hospital.api.dto.response.PatientLinkSummaryResponse;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class PatientProfileServiceImpl implements PatientProfileService {
+
+    private static final List<BookingStatus> ACTIVE_BOOKING_STATUSES = List.of(
+            BookingStatus.PENDING_PAYMENT,
+            BookingStatus.CONFIRMED,
+            BookingStatus.IN_PROGRESS
+    );
 
     private final PatientProfileRepository patientProfileRepository;
     private final AccountRepository accountRepository;
     private final MedicalExaminationRecordRepository recordRepository;
+    private final BookingRepository bookingRepository;
+
+    @Autowired
+    public PatientProfileServiceImpl(
+            PatientProfileRepository patientProfileRepository,
+            AccountRepository accountRepository,
+            MedicalExaminationRecordRepository recordRepository,
+            BookingRepository bookingRepository
+    ) {
+        this.patientProfileRepository = patientProfileRepository;
+        this.accountRepository = accountRepository;
+        this.recordRepository = recordRepository;
+        this.bookingRepository = bookingRepository;
+    }
+
+    public PatientProfileServiceImpl(
+            PatientProfileRepository patientProfileRepository,
+            AccountRepository accountRepository,
+            MedicalExaminationRecordRepository recordRepository
+    ) {
+        this(patientProfileRepository, accountRepository, recordRepository, null);
+    }
 
     @Override
+    @Transactional(readOnly = true)
     public List<PatientProfileResponse> getMyProfiles(UUID accountId) {
         return patientProfileRepository.findAllByAccount_UserIdAndDeletedFalse(accountId)
                 .stream()
+                .sorted(Comparator.comparing(PatientProfile::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(PatientProfileResponse::fromEntity)
                 .toList();
     }
@@ -162,8 +195,51 @@ public class PatientProfileServiceImpl implements PatientProfileService {
             throw new AppException("Bạn không có quyền xóa hồ sơ bệnh nhân của tài khoản khác", HttpStatus.FORBIDDEN);
         }
 
+        if (bookingRepository != null && bookingRepository
+                .existsByPatientProfile_PatientProfileIdAndDeletedFalseAndStatusIn(profileId, ACTIVE_BOOKING_STATUSES)) {
+            throw new AppException(
+                    "Hồ sơ bệnh nhân đang có lịch khám chờ xử lý hoặc chưa thanh toán. Vui lòng hủy lịch khám trước khi xóa hồ sơ.",
+                    HttpStatus.CONFLICT
+            );
+        }
+
         profile.setDeleted(true);
         patientProfileRepository.save(profile);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PatientProfileResponse> searchPatientsForStaff(String keyword) {
+        String cleanKw = keyword != null ? keyword.trim() : "";
+        if (cleanKw.isEmpty()) {
+            return patientProfileRepository.findTop50ByDeletedFalseOrderByCreatedAtDesc()
+                    .stream()
+                    .map(PatientProfileResponse::fromEntity)
+                    .toList();
+        }
+        if (cleanKw.length() < 2) {
+            return List.of();
+        }
+
+        Map<UUID, PatientProfile> matched = new LinkedHashMap<>();
+        for (PatientProfile p : patientProfileRepository.searchProfiles(cleanKw)) {
+            matched.put(p.getPatientProfileId(), p);
+        }
+
+        String normalizedCode = normalizeProfileCodeInput(cleanKw);
+        if (normalizedCode.length() >= 4) {
+            for (PatientProfile p : patientProfileRepository.findAllByDeletedFalseOrderByCreatedAtDesc()) {
+                String idStr = p.getPatientProfileId().toString().replace("-", "").toUpperCase();
+                if (idStr.startsWith(normalizedCode)) {
+                    matched.putIfAbsent(p.getPatientProfileId(), p);
+                }
+            }
+        }
+
+        return matched.values().stream()
+                .limit(50)
+                .map(PatientProfileResponse::fromEntity)
+                .toList();
     }
 
     @Override
@@ -221,19 +297,22 @@ public class PatientProfileServiceImpl implements PatientProfileService {
         if (patientCode == null || patientCode.trim().isBlank()) {
             throw new AppException("Mã bệnh nhân không được để trống!", HttpStatus.BAD_REQUEST);
         }
-        String cleanCode = patientCode.trim().toUpperCase().replace("-", "").replace("BN", "");
+        String rawCode = patientCode.trim();
+        String normalizedCode = normalizeProfileCodeInput(rawCode);
 
         List<PatientProfile> allProfiles = patientProfileRepository.findAllByDeletedFalseOrderByCreatedAtDesc();
         PatientProfile matched = allProfiles.stream()
                 .filter(p -> {
-                    String idStr = p.getPatientProfileId().toString().replace("-", "").toUpperCase();
-                    if (idStr.startsWith(cleanCode) || idStr.contains(cleanCode)) {
+                    if (normalizedCode.length() >= 4) {
+                        String idStr = p.getPatientProfileId().toString().replace("-", "").toUpperCase();
+                        if (idStr.startsWith(normalizedCode)) {
+                            return true;
+                        }
+                    }
+                    if (p.getIdentityNumber() != null && p.getIdentityNumber().trim().equalsIgnoreCase(rawCode)) {
                         return true;
                     }
-                    if (p.getIdentityNumber() != null && p.getIdentityNumber().trim().equalsIgnoreCase(patientCode.trim())) {
-                        return true;
-                    }
-                    if (p.getHealthInsuranceNumber() != null && p.getHealthInsuranceNumber().trim().equalsIgnoreCase(patientCode.trim())) {
+                    if (p.getHealthInsuranceNumber() != null && p.getHealthInsuranceNumber().trim().equalsIgnoreCase(rawCode)) {
                         return true;
                     }
                     return false;
@@ -253,17 +332,30 @@ public class PatientProfileServiceImpl implements PatientProfileService {
         if (request.fullName() == null || request.fullName().trim().isBlank()) {
             throw new AppException("Vui lòng nhập họ và tên bệnh nhân", HttpStatus.BAD_REQUEST);
         }
-        if (request.dateOfBirth() == null) {
-            throw new AppException("Vui lòng nhập ngày sinh bệnh nhân", HttpStatus.BAD_REQUEST);
-        }
         if (request.gender() == null) {
             throw new AppException("Vui lòng chọn giới tính bệnh nhân", HttpStatus.BAD_REQUEST);
         }
 
         String searchName = request.fullName().trim();
-        List<PatientProfile> candidates = patientProfileRepository.findCandidateProfiles(
-                searchName, request.dateOfBirth(), request.gender()
-        );
+        List<PatientProfile> candidates;
+        if (request.dateOfBirth() != null) {
+            candidates = patientProfileRepository.findCandidateProfiles(
+                    searchName, request.dateOfBirth(), request.gender()
+            );
+        } else if (request.birthYear() != null) {
+            int currentYear = LocalDate.now().getYear();
+            if (request.birthYear() < 1900 || request.birthYear() > currentYear) {
+                throw new AppException("Năm sinh không hợp lệ (phải từ 1900 đến " + currentYear + ")", HttpStatus.BAD_REQUEST);
+            }
+            candidates = patientProfileRepository.findCandidateProfilesByDobRange(
+                    searchName,
+                    LocalDate.of(request.birthYear(), 1, 1),
+                    LocalDate.of(request.birthYear(), 12, 31),
+                    request.gender()
+            );
+        } else {
+            throw new AppException("Vui lòng nhập ngày sinh hoặc năm sinh bệnh nhân", HttpStatus.BAD_REQUEST);
+        }
 
         return candidates.stream()
                 .filter(p -> {
@@ -273,12 +365,13 @@ public class PatientProfileServiceImpl implements PatientProfileService {
                         }
                     }
                     if (request.province() != null && !request.province().isBlank()) {
-                        String reqProv = request.province().trim().toLowerCase();
-                        if (p.getProvince() != null) {
-                            String pProv = p.getProvince().trim().toLowerCase();
-                            if (!pProv.contains(reqProv) && !reqProv.contains(pProv)) {
-                                return false;
-                            }
+                        if (p.getProvince() == null || p.getProvince().isBlank()) {
+                            return false;
+                        }
+                        String reqProv = normalizeProvinceName(request.province());
+                        String pProv = normalizeProvinceName(p.getProvince());
+                        if (!pProv.equals(reqProv) && !pProv.contains(reqProv) && !reqProv.contains(pProv)) {
+                            return false;
                         }
                     }
                     return true;
@@ -289,6 +382,21 @@ public class PatientProfileServiceImpl implements PatientProfileService {
                     return PatientLinkSummaryResponse.fromEntity(p, totalVisits, currentAccountId);
                 })
                 .toList();
+    }
+
+    private String normalizeProfileCodeInput(String rawCode) {
+        String compact = rawCode.trim().toUpperCase().replace("-", "").replaceAll("\\s+", "");
+        if (compact.startsWith("BN") && compact.length() > 2) {
+            return compact.substring(2);
+        }
+        return compact;
+    }
+
+    private String normalizeProvinceName(String province) {
+        return province.trim()
+                .toLowerCase()
+                .replaceFirst("^(thành phố|tp\\.?|tỉnh)\\s+", "")
+                .trim();
     }
 
     @Override

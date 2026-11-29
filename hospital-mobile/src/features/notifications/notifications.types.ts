@@ -6,5 +6,7 @@ export interface PatientNotification {
   isRead: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
+  targetUrl?: string;
+  deepLink?: string;
 }
 

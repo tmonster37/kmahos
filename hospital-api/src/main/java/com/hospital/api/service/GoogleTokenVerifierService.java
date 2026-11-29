@@ -82,11 +82,18 @@ public class GoogleTokenVerifierService {
         }
 
         try {
+            java.util.List<String> audiences = (googleClientId != null && !googleClientId.isBlank())
+                    ? Arrays.stream(googleClientId.split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .toList()
+                    : Collections.emptyList();
+
             GoogleIdTokenVerifier verifier = new GoogleIdTokenVerifier.Builder(
                     new NetHttpTransport(),
                     GsonFactory.getDefaultInstance()
             )
-            .setAudience(Collections.singletonList(googleClientId))
+            .setAudience(audiences)
             .build();
 
             GoogleIdToken idToken = verifier.verify(cleanToken);

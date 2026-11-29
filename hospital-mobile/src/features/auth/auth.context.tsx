@@ -1,12 +1,13 @@
 import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { onUnauthorizedSession } from '@/lib/api/client';
 import { authRepository, AuthRepository } from './auth.repository';
-import { AccountInfoResponse, AuthStatus, LoginCredentials, RegisterRequest } from './auth.types';
+import { AccountInfoResponse, AuthStatus, GoogleLoginRequest, LoginCredentials, RegisterRequest } from './auth.types';
 
 export interface AuthContextValue {
   status: AuthStatus;
   user: AccountInfoResponse | null;
   login(credentials: LoginCredentials): Promise<AccountInfoResponse>;
+  loginWithGoogle(request: GoogleLoginRequest): Promise<AccountInfoResponse>;
   logout(): Promise<void>;
   register(request: RegisterRequest): Promise<AccountInfoResponse>;
 }
@@ -69,6 +70,16 @@ export function AuthProvider({ children, repository = authRepository }: AuthProv
     [repository]
   );
 
+  const loginWithGoogle = useCallback(
+    async (request: GoogleLoginRequest): Promise<AccountInfoResponse> => {
+      const account = await repository.loginWithGoogle(request);
+      setUser(account);
+      setStatus('signedIn');
+      return account;
+    },
+    [repository]
+  );
+
   const logout = useCallback(async (): Promise<void> => {
     await repository.logout();
     setUser(null);
@@ -90,10 +101,11 @@ export function AuthProvider({ children, repository = authRepository }: AuthProv
       status,
       user,
       login,
+      loginWithGoogle,
       logout,
       register,
     }),
-    [status, user, login, logout, register]
+    [status, user, login, loginWithGoogle, logout, register]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -28,15 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/admin/patients")
@@ -56,13 +53,11 @@ public class PatientAdminController {
     // 1. Lấy danh sách bệnh nhân (ADMIN: toàn viện; HOD: chỉ bệnh nhân có ca khám tại khoa mình)
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'HEAD_OF_DEPARTMENT')")
-    @Transactional
+    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<PatientAdminResponse>>> getAllPatients(
             @RequestParam(required = false) String keyword,
             @AuthenticationPrincipal UserPrincipal currentUser
     ) {
-        ensureProfilesForPatientAccounts();
-
         Integer headDeptId = getHodDepartmentId(currentUser);
 
         List<PatientProfile> profiles = patientProfileRepository.findAllByDeletedFalseOrderByCreatedAtDesc();
@@ -199,20 +194,32 @@ public class PatientAdminController {
         profile.setDistrict(request.district() != null ? request.district().trim() : "");
         profile.setWard(request.ward() != null ? request.ward().trim() : "");
 
-        // Đồng bộ 2 chiều sang Account liên kết
-        if (profile.getAccount() != null) {
-            String oldPhone = profile.getAccount().getPhoneNumber();
-            if (!newPhone.equals(oldPhone)) {
-                if (accountRepository.existsByPhoneNumber(newPhone)) {
-                    throw new AppException("Số điện thoại này đã được sử dụng bởi tài khoản khác!", HttpStatus.BAD_REQUEST);
+        // Chỉ đồng bộ 2 chiều sang Account khi cập nhật hồ sơ chính chủ ("SELF") hoặc tài khoản chỉ có duy nhất hồ sơ này
+        Account linkedAccount = profile.getAccount();
+        if (linkedAccount != null) {
+            boolean isSelfProfile = profile.getRelationship() == null
+                    || "SELF".equalsIgnoreCase(profile.getRelationship().trim());
+            boolean isSingleProfileAccount = patientProfileRepository
+                    .findAllByAccount_UserIdAndDeletedFalse(linkedAccount.getUserId()).size() <= 1;
+
+            if (isSelfProfile || isSingleProfileAccount) {
+                String oldPhone = linkedAccount.getPhoneNumber();
+                if (!newPhone.equals(oldPhone)) {
+                    if (accountRepository.existsByPhoneNumber(newPhone)) {
+                        throw new AppException("Số điện thoại này đã được sử dụng bởi tài khoản khác!", HttpStatus.BAD_REQUEST);
+                    }
+                    linkedAccount.setPhoneNumber(newPhone);
                 }
-                profile.getAccount().setPhoneNumber(newPhone);
+                linkedAccount.setFullName(request.fullName().trim());
+                if (request.email() != null && !request.email().isBlank()) {
+                    String newEmail = request.email().trim();
+                    if (!newEmail.equalsIgnoreCase(linkedAccount.getEmail()) && accountRepository.existsByEmail(newEmail)) {
+                        throw new AppException("Email này đã được sử dụng bởi tài khoản khác!", HttpStatus.BAD_REQUEST);
+                    }
+                    linkedAccount.setEmail(newEmail);
+                }
+                accountRepository.save(linkedAccount);
             }
-            profile.getAccount().setFullName(request.fullName().trim());
-            if (request.email() != null && !request.email().isBlank()) {
-                profile.getAccount().setEmail(request.email().trim());
-            }
-            accountRepository.save(profile.getAccount());
         }
 
         PatientProfile updated = patientProfileRepository.save(profile);
@@ -322,12 +329,15 @@ public class PatientAdminController {
         String fullAddress = addrParts.isEmpty() ? "Hồ sơ đăng ký điện tử" : String.join(", ", addrParts);
 
         Account acc = p.getAccount();
+        String phone = (p.getPhoneNumber() != null && !p.getPhoneNumber().isBlank())
+                ? p.getPhoneNumber()
+                : (acc != null ? acc.getPhoneNumber() : null);
         return PatientAdminResponse.builder()
                 .patientProfileId(p.getPatientProfileId())
                 .patientCode(patientCode)
                 .fullName(p.getFullName())
-                .phoneNumber(p.getPhoneNumber() != null ? p.getPhoneNumber() : (acc != null ? acc.getPhoneNumber() : "---"))
-                .identityNumber(p.getIdentityNumber() != null ? p.getIdentityNumber() : "Chưa cập nhật")
+                .phoneNumber(phone)
+                .identityNumber(p.getIdentityNumber() != null && !p.getIdentityNumber().isBlank() ? p.getIdentityNumber() : null)
                 .healthInsuranceNumber(p.getHealthInsuranceNumber() != null ? p.getHealthInsuranceNumber() : null)
                 .gender(p.getGender() != null ? p.getGender() : Gender.OTHER)
                 .dateOfBirth(p.getDateOfBirth())
@@ -345,33 +355,5 @@ public class PatientAdminController {
                 .createdAt(p.getCreatedAt())
                 .history(historyList)
                 .build();
-    }
-
-    // Helper: Đảm bảo các tài khoản bệnh nhân có hồ sơ tương ứng (không gán ngày sinh / tỉnh giả)
-    private void ensureProfilesForPatientAccounts() {
-        List<Account> patientAccounts = accountRepository.findAllByDeletedFalse().stream()
-                .filter(a -> a.getRole() == Role.ROLE_PATIENT)
-                .toList();
-
-        Set<String> existingPhones = patientProfileRepository.findAllByDeletedFalseOrderByCreatedAtDesc()
-                .stream()
-                .map(PatientProfile::getPhoneNumber)
-                .filter(ph -> ph != null && !ph.isBlank())
-                .collect(Collectors.toSet());
-
-        for (Account acc : patientAccounts) {
-            if (acc.getPhoneNumber() != null && !existingPhones.contains(acc.getPhoneNumber())) {
-                PatientProfile autoProfile = PatientProfile.builder()
-                        .account(acc)
-                        .fullName(acc.getFullName())
-                        .phoneNumber(acc.getPhoneNumber())
-                        .gender(Gender.OTHER)
-                        .streetAddress("Hồ sơ tài khoản đăng ký trực tuyến")
-                        .build();
-                autoProfile.setDeleted(false);
-                patientProfileRepository.save(autoProfile);
-                existingPhones.add(acc.getPhoneNumber());
-            }
-        }
     }
 }

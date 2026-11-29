@@ -31,6 +31,9 @@ public interface PaymentService {
     TransactionResponse syncKioskPayment(String bookingCode);
     PaymentGatewayResponse createPayOSPaymentLink(UUID accountId, BigDecimal amount, TransactionType type, String description);
     PaymentGatewayResponse createPatientPayOSPaymentLink(UUID accountId, String billId);
+    default PaymentGatewayResponse createPatientPayOSPaymentLink(UUID accountId, String billId, String returnUrl, String cancelUrl) {
+        return createPatientPayOSPaymentLink(accountId, billId);
+    }
     List<TransactionResponse> getTransactionHistory(UUID accountId, Integer page, Integer size);
     List<TransactionResponse> getAllTransactions(Integer page, Integer size);
 }

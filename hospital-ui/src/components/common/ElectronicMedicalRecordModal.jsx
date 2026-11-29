@@ -44,6 +44,7 @@ import PersonIcon from "@mui/icons-material/Person";
 import { formatDate, formatDateTime, formatCurrency } from "../../utils/formatters";
 import { clinicalApi } from "../../services/clinicalApi";
 import { API_BASE_URL } from "../../services/AxiosInstance";
+import { unwrapApiData } from "../../utils/apiResponse";
 
 /**
  * ElectronicMedicalRecordModal
@@ -69,14 +70,15 @@ export default function ElectronicMedicalRecordModal({
         }
 
         const loadEhrRecord = async () => {
-            const bookingCode = booking.bookingCode;
-            if (!bookingCode) return;
+            const rawCode = booking.rawBookingCode || (booking.bookingCode && !String(booking.bookingCode).startsWith("Chưa") ? booking.bookingCode : null);
+            if (!rawCode) return;
 
             setLoading(true);
             try {
-                const res = await clinicalApi.getRecordByBookingCode(bookingCode);
-                if (res?.data?.data) {
-                    setFetchedRecord(res.data.data);
+                const res = await clinicalApi.getRecordByBookingCode(rawCode);
+                const record = unwrapApiData(res);
+                if (record && typeof record === "object") {
+                    setFetchedRecord(record);
                 }
             } catch (err) {
                 // Không tìm thấy hồ sơ khởi tạo sẵn -> dùng dữ liệu tổng hợp chuẩn mực

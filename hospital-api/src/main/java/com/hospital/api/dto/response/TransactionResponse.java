@@ -22,7 +22,8 @@ public record TransactionResponse(
         String patientPhoneMasked,
         Long orderCode,
         Boolean isVerified,
-        String webhookReference
+        String webhookReference,
+        Boolean manualReconciliationRequired
 ) {
     public static TransactionResponse fromEntity(Transaction txn) {
         if (txn == null) return null;
@@ -53,7 +54,8 @@ public record TransactionResponse(
                 phoneMasked,
                 txn.getOrderCode(),
                 Boolean.TRUE.equals(txn.getIsVerified()),
-                txn.getWebhookReference()
+                txn.getWebhookReference(),
+                Boolean.TRUE.equals(txn.getManualReconciliationRequired())
         );
     }
 

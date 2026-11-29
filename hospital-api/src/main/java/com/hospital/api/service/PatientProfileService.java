@@ -19,6 +19,7 @@ public interface PatientProfileService {
     PatientProfileResponse updateProfile(UUID accountId, UUID profileId, PatientProfileRequest request);
     void deleteProfile(UUID accountId, UUID profileId);
     List<PatientProfileLookupResponse> lookupPatients(String keyword);
+    List<PatientProfileResponse> searchPatientsForStaff(String keyword);
 
     // Nghiệp vụ liên kết hồ sơ bệnh nhân cũ (Hình 2.16 - 2.17)
     PatientLinkSummaryResponse findProfileByCode(UUID currentAccountId, String patientCode);

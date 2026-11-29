@@ -4,6 +4,7 @@ import {
   AccountInfoResponse,
   AuthResponse,
   ForgotPasswordRequest,
+  GoogleLoginRequest,
   LoginCredentials,
   OtpResponse,
   RegisterRequest,
@@ -13,6 +14,7 @@ import {
 
 export interface AuthApi {
   login(credentials: LoginCredentials): Promise<AuthResponse>;
+  loginWithGoogle(request: GoogleLoginRequest): Promise<AuthResponse>;
   getCurrentUser(): Promise<AccountInfoResponse>;
   logout(): Promise<void>;
   sendOtp(request: SendOtpRequest): Promise<OtpResponse>;
@@ -27,6 +29,13 @@ export function createAuthApi(client: AxiosInstance = apiClient): AuthApi {
       return (await client.post('/api/auth/login', {
         phoneNumber: credentials.phoneNumber.trim(),
         password: credentials.password,
+      })) as unknown as AuthResponse;
+    },
+
+    async loginWithGoogle(request: GoogleLoginRequest): Promise<AuthResponse> {
+      return (await client.post('/api/auth/google', {
+        idToken: request.idToken.trim(),
+        otpCode: request.otpCode?.trim() || undefined,
       })) as unknown as AuthResponse;
     },
 

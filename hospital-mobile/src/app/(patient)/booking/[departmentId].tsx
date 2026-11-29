@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ScreenBackButton } from '@/components/common/ScreenBackButton';
 import { Schedule } from '@/features/booking/booking.types';
 import { getDeviceLocalToday, schedulesApi, SchedulesApi } from '@/features/booking/schedules.api';
 import { tokens } from '@/theme/tokens';
@@ -16,17 +17,20 @@ import { tokens } from '@/theme/tokens';
 export interface DepartmentSchedulesScreenProps {
   api?: SchedulesApi;
   departmentIdOverride?: number;
+  departmentNameOverride?: string;
   initialDate?: string;
 }
 
 export default function DepartmentSchedulesScreen({
   api = schedulesApi,
   departmentIdOverride,
+  departmentNameOverride,
   initialDate,
 }: DepartmentSchedulesScreenProps) {
   const router = useRouter();
-  const params = useLocalSearchParams<{ departmentId?: string }>();
+  const params = useLocalSearchParams<{ departmentId?: string; departmentName?: string }>();
   const deptId = departmentIdOverride ?? Number(params.departmentId ?? 0);
+  const deptName = departmentNameOverride ?? params.departmentName;
 
   const [selectedDate, setSelectedDate] = useState(() => initialDate ?? getDeviceLocalToday());
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -53,12 +57,24 @@ export default function DepartmentSchedulesScreen({
   }, [loadSchedules]);
 
   return (
-    <ScrollView style={styles.screen} testID="department-schedules-screen">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="department-schedules-screen"
+    >
+      <ScreenBackButton fallbackHref="/(patient)/booking" />
       <View style={styles.stepHeader}>
         <Text style={styles.stepBadge}>Bước 2 / 3</Text>
         <Text style={styles.stepSubtext}>Quy trình đặt khám</Text>
       </View>
       <Text style={styles.title}>Chọn lịch khám & khung giờ</Text>
+
+      {deptName ? (
+        <View style={styles.chosenDeptBox} testID="chosen-department-banner">
+          <Text style={styles.chosenDeptLabel}>Chuyên khoa đã chọn:</Text>
+          <Text style={styles.chosenDeptName}>🏥 {deptName}</Text>
+        </View>
+      ) : null}
 
       <View style={styles.dateRow}>
         <TextInput
@@ -122,7 +138,17 @@ export default function DepartmentSchedulesScreen({
                     testID={`slot-button-${slot.timeSlotId}`}
                     style={styles.slotChip}
                     onPress={() =>
-                      router.push(`/(patient)/booking/slot/${slot.timeSlotId}` as never)
+                      router.push({
+                        pathname: '/(patient)/booking/slot/[timeSlotId]',
+                        params: {
+                          timeSlotId: slot.timeSlotId,
+                          departmentName: params.departmentName ?? schedule.departmentName ?? '',
+                          doctorName: schedule.doctorName ?? '',
+                          scheduleDate: schedule.scheduleDate ?? selectedDate,
+                          slotTime: `${slot.startTime} - ${slot.endTime}`,
+                          roomName: schedule.roomName ?? '',
+                        },
+                      } as never)
                     }
                   >
                     <Text style={styles.slotText}>
@@ -142,7 +168,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
+  },
+  content: {
     padding: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.xxl,
   },
   stepHeader: {
     flexDirection: 'row',
@@ -168,6 +197,24 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: tokens.colors.primaryDark,
     marginBottom: tokens.spacing.md,
+  },
+  chosenDeptBox: {
+    backgroundColor: tokens.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: tokens.colors.primaryBorder,
+    borderRadius: tokens.radius.md,
+    padding: tokens.spacing.md,
+    marginBottom: tokens.spacing.md,
+  },
+  chosenDeptLabel: {
+    fontSize: tokens.typography.small,
+    color: tokens.colors.textMuted,
+    marginBottom: 2,
+  },
+  chosenDeptName: {
+    fontSize: tokens.typography.body,
+    fontWeight: '700',
+    color: tokens.colors.primary,
   },
   dateRow: {
     flexDirection: 'row',

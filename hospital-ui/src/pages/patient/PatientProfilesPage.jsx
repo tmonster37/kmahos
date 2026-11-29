@@ -69,8 +69,8 @@ import { printAppointmentTicket, printMedicalRecordSheet } from "../../utils/pri
 import designTokens, { getStatusConfig } from "../../theme/designTokens";
 import PatientProfileDetailModal from "../../components/common/PatientProfileDetailModal";
 import ElectronicMedicalRecordModal from "../../components/common/ElectronicMedicalRecordModal";
-import LinkExistingProfileModal from "../../components/common/LinkExistingProfileModal";
 import AddOrLinkPatientProfileModal from "../../components/common/AddOrLinkPatientProfileModal";
+import { unwrapApiData, getPatientCodeDisplay } from "../../utils/apiResponse";
 import {
     formatDate,
     formatCurrency,
@@ -231,11 +231,6 @@ export default function PatientProfilesPage({
     // Modal Bệnh án điện tử EMR/EHR
     const [selectedBookingForEhr, setSelectedBookingForEhr] = useState(null);
 
-    // Modal Chọn buổi khám bệnh
-    const [openSelectSessionModal, setOpenSelectSessionModal] = useState(false);
-    const [selectedSessionDate, setSelectedSessionDate] = useState("25/01/2024");
-    const [chosenSessionSlot, setChosenSessionSlot] = useState("MORNING");
-
     // Toast
     const [toastMessage, setToastMessage] = useState("");
 
@@ -309,7 +304,7 @@ export default function PatientProfilesPage({
         setLoadingNotifs(true);
         try {
             const res = await axiosInstance.get("/api/utilities/notifications");
-            const data = res?.data?.data || res?.data || (Array.isArray(res) ? res : []);
+            const data = unwrapApiData(res, []);
             setNotifications(Array.isArray(data) ? data : []);
         } catch (err) {
             console.error("Lỗi tải thông báo:", err);
@@ -342,7 +337,7 @@ export default function PatientProfilesPage({
         try {
             // 1. Tải danh sách hồ sơ của tài khoản
             const profileRes = await (bookingApiClient || bookingApi).getMyProfiles().catch(() => null);
-            const rawProfiles = profileRes?.data || (Array.isArray(profileRes) ? profileRes : []);
+            const rawProfiles = unwrapApiData(profileRes, []);
             const profileList = Array.isArray(rawProfiles) ? rawProfiles : [];
             setProfiles(profileList);
 
@@ -353,7 +348,7 @@ export default function PatientProfilesPage({
 
             // 2. Tải danh sách các phiếu khám & lịch sử khám
             const bookingRes = await (bookingApiClient || bookingApi).getMyBookings().catch(() => null);
-            const rawBookings = bookingRes?.data || (Array.isArray(bookingRes) ? bookingRes : []);
+            const rawBookings = unwrapApiData(bookingRes, []);
             let bookingList = Array.isArray(rawBookings) ? rawBookings : [];
             
             if (bookingList.length > 0) {
@@ -447,10 +442,20 @@ export default function PatientProfilesPage({
         try {
             await bookingApi.deleteProfile(p.patientProfileId);
             setProfiles(prev => prev.filter(item => item.patientProfileId !== p.patientProfileId));
+            setBookings(prev => prev.filter(b => b.patientProfileId !== p.patientProfileId));
+            if (selectedTicketDetail?.patientProfileId === p.patientProfileId) {
+                setSelectedTicketDetail(null);
+            }
+            if (selectedHistoryDetail?.patientProfileId === p.patientProfileId) {
+                setSelectedHistoryDetail(null);
+            }
+            if (selectedProfileDetail?.patientProfileId === p.patientProfileId) {
+                setSelectedProfileDetail(null);
+            }
             setToastMessage(`Đã xóa hồ sơ bệnh nhân "${p.fullName}" thành công!`);
         } catch (err) {
             console.error("Lỗi xóa hồ sơ:", err);
-            alert(err?.response?.data?.message || err?.message || "Không thể xóa hồ sơ bệnh nhân!");
+            setToastMessage(err?.response?.data?.message || err?.message || "Không thể xóa hồ sơ bệnh nhân!");
         }
     };
 
@@ -840,7 +845,7 @@ export default function PatientProfilesPage({
                                                                 <Typography variant="body2" color="#64748B">Mã bệnh nhân</Typography>
                                                             </Box>
                                                             <Typography variant="body1" fontWeight="700" color="#0F766E" sx={{ fontFamily: "monospace" }}>
-                                                                {p.patientCode || "Chờ cấp mã"}
+                                                                {getPatientCodeDisplay(p, "Chờ cấp mã")}
                                                             </Typography>
                                                         </Box>
 
@@ -895,7 +900,7 @@ export default function PatientProfilesPage({
                                                                 <Typography variant="body2" color="#64748B">Địa chỉ</Typography>
                                                             </Box>
                                                             <Typography variant="body1" fontWeight="500" color="#1E293B" sx={{ flex: 1, lineHeight: 1.5 }}>
-                                                                {[p.streetAddress, p.ward, p.district, p.province].filter(Boolean).join(", ") || "Hồ sơ đăng ký điện tử"}
+                                                                {[p.streetAddress, p.ward, p.district, p.province].filter(Boolean).join(", ") || "Chưa cập nhật địa chỉ"}
                                                             </Typography>
                                                         </Box>
 
@@ -907,7 +912,7 @@ export default function PatientProfilesPage({
                                                             </Box>
                                                             <Box display="flex" alignItems="center" gap={1.5}>
                                                                 <Typography variant="body1" fontWeight="500" color="#1E293B">
-                                                                    {p.ethnicity || "Kinh"}
+                                                                    {p.ethnicity || "Chưa cập nhật"}
                                                                 </Typography>
                                                                 {p.healthInsuranceNumber && (
                                                                     <Chip
@@ -930,9 +935,8 @@ export default function PatientProfilesPage({
                                                                 variant="outlined"
                                                                 startIcon={<ReceiptLongIcon />}
                                                                 onClick={() => {
-                                                                    setActiveTab(1);
+                                                                    handleTabChange(1);
                                                                     setExpandedTicketProfileId(p.patientProfileId);
-                                                                    setSelectedTicketDetail(null);
                                                                 }}
                                                                 sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600, fontSize: "0.8rem", color: "#0088D6", borderColor: "#BAE6FD" }}
                                                             >
@@ -943,9 +947,8 @@ export default function PatientProfilesPage({
                                                                 variant="outlined"
                                                                 startIcon={<HistoryIcon />}
                                                                 onClick={() => {
-                                                                    setActiveTab(2);
+                                                                    handleTabChange(2);
                                                                     setExpandedHistoryProfileId(p.patientProfileId);
-                                                                    setSelectedHistoryDetail(null);
                                                                 }}
                                                                 sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600, fontSize: "0.8rem", color: "#059669", borderColor: "#A7F3D0" }}
                                                             >
@@ -1303,19 +1306,19 @@ export default function PatientProfilesPage({
                                                         <Box display="flex" justifyContent="space-between">
                                                             <Typography variant="body2" color="#64748B">Khu vực</Typography>
                                                             <Typography variant="body2" fontWeight="600" color="#0F172A">
-                                                                {selectedTicketDetail.areaName || "Khu B, lầu 2"}
+                                                                {selectedTicketDetail.areaName || "Chưa cập nhật"}
                                                             </Typography>
                                                         </Box>
                                                         <Box display="flex" justifyContent="space-between">
                                                             <Typography variant="body2" color="#64748B">Phòng khám</Typography>
                                                             <Typography variant="body2" fontWeight="700" color={designTokens.brand.primary}>
-                                                                {selectedTicketDetail.roomName || "B1-202"}
+                                                                {selectedTicketDetail.roomName || "Chưa xếp phòng"}
                                                             </Typography>
                                                         </Box>
                                                         <Box display="flex" justifyContent="space-between">
                                                             <Typography variant="body2" color="#64748B">Chuyên khoa</Typography>
                                                             <Typography variant="body2" fontWeight="700" color="#0F172A">
-                                                                {selectedTicketDetail.departmentName || "Khoa tim mạch"}
+                                                                {selectedTicketDetail.departmentName || "Chưa cập nhật"}
                                                             </Typography>
                                                         </Box>
                                                         <Box display="flex" justifyContent="space-between">
@@ -1357,13 +1360,13 @@ export default function PatientProfilesPage({
                                                         <Box display="flex" justifyContent="space-between">
                                                             <Typography variant="body2" color="#64748B">Ngày sinh:</Typography>
                                                             <Typography variant="body2" fontWeight="600" color="#334155">
-                                                                {selectedTicketDetail.patientDob ? formatDate(selectedTicketDetail.patientDob) : "10/12/1993"}
+                                                                {selectedTicketDetail.patientDob ? formatDate(selectedTicketDetail.patientDob) : "Chưa cập nhật"}
                                                             </Typography>
                                                         </Box>
                                                         <Box display="flex" justifyContent="space-between">
                                                             <Typography variant="body2" color="#64748B">Mã bệnh nhân:</Typography>
                                                             <Typography variant="body2" fontWeight="800" fontFamily="monospace" color={designTokens.brand.primary}>
-                                                                {selectedTicketDetail.patientCode || "BN2EAAE2DD"}
+                                                                {getPatientCodeDisplay(selectedTicketDetail)}
                                                             </Typography>
                                                         </Box>
                                                     </Box>
@@ -1535,7 +1538,7 @@ export default function PatientProfilesPage({
                                                                                 {p.fullName?.toUpperCase()}
                                                                             </Typography>
                                                                             <Typography variant="caption" color="text.secondary">
-                                                                                Mã BN: <b style={{ fontFamily: "monospace", color: designTokens.brand.primary }}>{p.patientCode || "---"}</b> • {p.gender === "MALE" ? "Nam" : (p.gender === "FEMALE" ? "Nữ" : "Khác")} • {formatDate(p.dateOfBirth)}
+                                                                                Mã BN: <b style={{ fontFamily: "monospace", color: designTokens.brand.primary }}>{getPatientCodeDisplay(p, "---")}</b> • {p.gender === "MALE" ? "Nam" : (p.gender === "FEMALE" ? "Nữ" : "Khác")} • {formatDate(p.dateOfBirth)}
                                                                             </Typography>
                                                                         </Box>
                                                                     </Box>
@@ -1949,7 +1952,7 @@ export default function PatientProfilesPage({
                                                                                 {p.fullName?.toUpperCase()}
                                                                             </Typography>
                                                                             <Typography variant="caption" color="text.secondary">
-                                                                                Mã BN: <b style={{ fontFamily: "monospace", color: "#059669" }}>{p.patientCode || "---"}</b> • {p.gender === "MALE" ? "Nam" : (p.gender === "FEMALE" ? "Nữ" : "Khác")} • {formatDate(p.dateOfBirth)}
+                                                                                Mã BN: <b style={{ fontFamily: "monospace", color: "#059669" }}>{getPatientCodeDisplay(p, "---")}</b> • {p.gender === "MALE" ? "Nam" : (p.gender === "FEMALE" ? "Nữ" : "Khác")} • {formatDate(p.dateOfBirth)}
                                                                             </Typography>
                                                                         </Box>
                                                                     </Box>
@@ -2205,15 +2208,13 @@ export default function PatientProfilesPage({
                 }}
                 onViewTickets={(p) => {
                     setSelectedProfileDetail(null);
-                    setActiveTab(1);
+                    handleTabChange(1);
                     setExpandedTicketProfileId(p.patientProfileId);
-                    setSelectedTicketDetail(null);
                 }}
                 onViewHistory={(p) => {
                     setSelectedProfileDetail(null);
-                    setActiveTab(2);
+                    handleTabChange(2);
                     setExpandedHistoryProfileId(p.patientProfileId);
-                    setSelectedHistoryDetail(null);
                 }}
                 onViewMedicalRecord={(v) => setSelectedBookingForEhr(v)}
             />

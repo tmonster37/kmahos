@@ -5,19 +5,24 @@ export interface LoginCredentials {
   password: string;
 }
 
+export interface GoogleLoginRequest {
+  idToken: string;
+  otpCode?: string;
+}
+
 export interface AuthResponse {
   accessToken: string;
   tokenType: 'Bearer' | string;
   userId: string;
   fullName: string;
-  phoneNumber: string;
+  phoneNumber: string | null;
   role: UserRole;
 }
 
 export interface AccountInfoResponse {
   userId: string;
   fullName: string;
-  phoneNumber: string;
+  phoneNumber: string | null;
   email?: string | null;
   role: UserRole;
   balance?: number;
