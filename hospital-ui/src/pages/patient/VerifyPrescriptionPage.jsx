@@ -25,6 +25,7 @@ import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import BadgeIcon from "@mui/icons-material/Badge";
 import axiosInstance, { API_BASE_URL } from "../../services/AxiosInstance";
+import { unwrapApiData } from "../../utils/apiResponse";
 
 export default function VerifyPrescriptionPage() {
     const [searchParams] = useSearchParams();
@@ -54,7 +55,7 @@ export default function VerifyPrescriptionPage() {
             const res = await axiosInstance.get(`/api/prescriptions/verify`, {
                 params: { code: c.trim(), hash: h ? h.trim() : "" }
             });
-            const payload = res?.data?.data || res?.data || res;
+            const payload = unwrapApiData(res, null);
             if (payload && (payload.valid !== undefined || payload.prescriptionCode)) {
                 setResult(payload);
             } else {
@@ -306,7 +307,7 @@ export default function VerifyPrescriptionPage() {
                                             color="error"
                                             size="large"
                                             startIcon={<PictureAsPdfIcon />}
-                                            href={`${API_BASE_URL}/api/prescriptions/${result.prescriptionCode}/pdf`}
+                                            href={`${API_BASE_URL}/api/prescriptions/${encodeURIComponent(result.prescriptionCode)}/pdf${signatureHash.trim() ? `?hash=${encodeURIComponent(signatureHash.trim())}` : ""}`}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             sx={{ px: 4, py: 1.2, fontWeight: 700, borderRadius: 2 }}

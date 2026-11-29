@@ -26,6 +26,8 @@ public interface PatientProfileRepository extends JpaRepository<PatientProfile, 
 
     List<PatientProfile> findAllByDeletedFalseOrderByCreatedAtDesc();
 
+    List<PatientProfile> findTop50ByDeletedFalseOrderByCreatedAtDesc();
+
     @Query("SELECT p FROM PatientProfile p WHERE p.deleted = false AND " +
            "LOWER(TRIM(p.fullName)) = LOWER(TRIM(:fullName)) AND " +
            "p.dateOfBirth = :dob AND " +
@@ -33,6 +35,17 @@ public interface PatientProfileRepository extends JpaRepository<PatientProfile, 
     List<PatientProfile> findCandidateProfiles(
             @Param("fullName") String fullName,
             @Param("dob") java.time.LocalDate dob,
+            @Param("gender") com.hospital.api.constant.Gender gender
+    );
+
+    @Query("SELECT p FROM PatientProfile p WHERE p.deleted = false AND " +
+           "LOWER(TRIM(p.fullName)) = LOWER(TRIM(:fullName)) AND " +
+           "p.dateOfBirth >= :startDob AND p.dateOfBirth <= :endDob AND " +
+           "p.gender = :gender")
+    List<PatientProfile> findCandidateProfilesByDobRange(
+            @Param("fullName") String fullName,
+            @Param("startDob") java.time.LocalDate startDob,
+            @Param("endDob") java.time.LocalDate endDob,
             @Param("gender") com.hospital.api.constant.Gender gender
     );
 

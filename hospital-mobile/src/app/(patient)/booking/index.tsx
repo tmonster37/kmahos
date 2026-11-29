@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { ScreenBackButton } from '@/components/common/ScreenBackButton';
 import { Department } from '@/features/booking/booking.types';
 import { departmentsApi, DepartmentsApi } from '@/features/booking/departments.api';
 import { tokens } from '@/theme/tokens';
@@ -39,7 +40,12 @@ export default function BookingDepartmentsScreen({
   }, [fetchDepartments]);
 
   return (
-    <ScrollView style={styles.screen} testID="booking-departments-screen">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="booking-departments-screen"
+    >
+      <ScreenBackButton fallbackHref="/(patient)" />
       <View style={styles.stepHeader}>
         <Text style={styles.stepBadge}>Bước 1 / 3</Text>
         <Text style={styles.stepSubtext}>Quy trình đặt khám</Text>
@@ -78,7 +84,15 @@ export default function BookingDepartmentsScreen({
             key={dept.departmentId}
             testID={`department-item-${dept.departmentId}`}
             style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-            onPress={() => router.push(`/(patient)/booking/${dept.departmentId}` as never)}
+            onPress={() =>
+              router.push({
+                pathname: '/(patient)/booking/[departmentId]',
+                params: {
+                  departmentId: String(dept.departmentId),
+                  departmentName: dept.departmentName,
+                },
+              } as never)
+            }
           >
             <View style={styles.cardHeaderRow}>
               <View style={styles.deptIconBadge}>
@@ -100,7 +114,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
+  },
+  content: {
     padding: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.xxl,
   },
   stepHeader: {
     flexDirection: 'row',

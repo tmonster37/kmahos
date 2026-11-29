@@ -36,6 +36,7 @@ import QrCodeIcon from "@mui/icons-material/QrCode";
 import HistoryIcon from "@mui/icons-material/History";
 import ConfirmationNumberIcon from "@mui/icons-material/ConfirmationNumber";
 import axiosInstance from "../../services/AxiosInstance";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
 import { printReceipt } from "../../utils/printHelper";
 import PaymentQRModal from "../../components/payment/PaymentQRModal";
@@ -78,7 +79,7 @@ export default function MedicalBillsPage({ initialBookingCode } = {}) {
             let list = [];
             try {
                 const resBills = await axiosInstance.get("/api/payment/my-pending-bills");
-                const payload = resBills?.data?.data || resBills?.data || resBills;
+                const payload = unwrapApiData(resBills, []);
                 if (Array.isArray(payload) && payload.length > 0) {
                     list = payload.map(item => ({
                         ...item,
@@ -98,7 +99,8 @@ export default function MedicalBillsPage({ initialBookingCode } = {}) {
 
             if (list.length === 0) {
                 const res = await axiosInstance.get("/api/bookings/my-bookings");
-                list = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : (res?.data?.data || []));
+                const rawList = unwrapApiData(res, []);
+                list = Array.isArray(rawList) ? rawList : [];
             }
             setBookings(list);
         } catch (err) {
@@ -113,7 +115,7 @@ export default function MedicalBillsPage({ initialBookingCode } = {}) {
         setLoadingTx(true);
         try {
             const res = await axiosInstance.get("/api/payment/history");
-            const list = res?.data?.data || res?.data || (Array.isArray(res) ? res : []);
+            const list = unwrapApiData(res, []);
             setTransactions(Array.isArray(list) ? list : []);
         } catch (err) {
             console.error("Lỗi tải lịch sử giao dịch:", err);
@@ -126,9 +128,16 @@ export default function MedicalBillsPage({ initialBookingCode } = {}) {
         setSelectedBill(booking);
         setCreatingPayment(true);
         try {
-            const amount = booking.price != null ? booking.price : (booking.totalAmount != null ? booking.totalAmount : 200000);
-            const res = await axiosInstance.post(`/api/payment/vietqr/create?amount=${amount}&type=PAY_BOOKING&bookingCode=${encodeURIComponent(booking.bookingCode)}`);
-            const payload = res?.data?.data || res?.data || res;
+            let res;
+            if (booking?.billId) {
+                res = await axiosInstance.post("/api/payment/patient/payos/create-link", {
+                    billId: booking.billId
+                });
+            } else {
+                const amount = booking.price != null ? booking.price : (booking.totalAmount != null ? booking.totalAmount : 200000);
+                res = await axiosInstance.post(`/api/payment/vietqr/create?amount=${amount}&type=PAY_BOOKING&bookingCode=${encodeURIComponent(booking.bookingCode)}`);
+            }
+            const payload = unwrapApiData(res, null);
             if (payload && (payload.qrImageUrl || payload.paymentUrl)) {
                 setQrPaymentData(payload);
                 setPaymentModalOpen(true);
@@ -136,7 +145,7 @@ export default function MedicalBillsPage({ initialBookingCode } = {}) {
                 alert("Không thể tạo mã QR PayOS. Vui lòng thanh toán tiền mặt tại quầy tiếp đón.");
             }
         } catch (err) {
-            alert(err?.response?.data?.message || "Lỗi kết nối cổng thanh toán PayOS");
+            alert(err?.response?.data?.message || err?.message || "Lỗi kết nối cổng thanh toán PayOS");
         } finally {
             setCreatingPayment(false);
         }
@@ -528,28 +537,30 @@ export default function MedicalBillsPage({ initialBookingCode } = {}) {
                                                             >
                                                                 PayOS
                                                             </Button>
-                                                            <Button
-                                                                size="small"
-                                                                variant="outlined"
-                                                                startIcon={<PrintIcon />}
-                                                                onClick={() => printReceipt({
-                                                                    receiptCode: `RC-${b.bookingCode}`,
-                                                                    patientName: b.patientName || "Bệnh nhân TNT",
-                                                                    phoneNumber: b.patientPhone || "---",
-                                                                    departmentName: b.departmentName || "Khoa Khám Bệnh",
-                                                                    doctorName: b.doctorName || "Bác sĩ phụ trách",
-                                                                    items: [
-                                                                        { name: `Viện phí ${b.departmentName || "Chuyên khoa"}`, qty: 1, price: b.price || b.totalAmount || 0 }
-                                                                    ],
-                                                                    totalAmount: b.price || b.totalAmount || 0,
-                                                                    paymentMethod: "VIETQR",
-                                                                    paidAt: b.bookingDate,
-                                                                    cashierName: "Hệ thống Quản Trị Viện Phí TNT"
-                                                                })}
-                                                                sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600, borderColor: "rgba(15, 23, 42, 0.15)" }}
-                                                            >
-                                                                In biên lai
-                                                            </Button>
+                                                            {(b.isPaid || b.status === "COMPLETED" || b.status === "PAID") && (
+                                                                <Button
+                                                                    size="small"
+                                                                    variant="outlined"
+                                                                    startIcon={<PrintIcon />}
+                                                                    onClick={() => printReceipt({
+                                                                        receiptCode: `RC-${b.bookingCode}`,
+                                                                        patientName: b.patientName || "Bệnh nhân TNT",
+                                                                        phoneNumber: b.patientPhone || "---",
+                                                                        departmentName: b.departmentName || "Khoa Khám Bệnh",
+                                                                        doctorName: b.doctorName || "Bác sĩ phụ trách",
+                                                                        items: [
+                                                                            { name: `Viện phí ${b.departmentName || "Chuyên khoa"}`, qty: 1, price: b.price || b.totalAmount || 0 }
+                                                                        ],
+                                                                        totalAmount: b.price || b.totalAmount || 0,
+                                                                        paymentMethod: "VIETQR",
+                                                                        paidAt: b.bookingDate,
+                                                                        cashierName: "Hệ thống Quản Trị Viện Phí TNT"
+                                                                    })}
+                                                                    sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600, borderColor: "rgba(15, 23, 42, 0.15)" }}
+                                                                >
+                                                                    In biên lai
+                                                                </Button>
+                                                            )}
                                                         </Box>
                                                     </TableCell>
                                                 </TableRow>

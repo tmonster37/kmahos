@@ -333,8 +333,7 @@ public class NurseReceptionServiceImpl implements NurseReceptionService {
         PaymentMethod method;
         try { method = request.paymentMethod() == null ? PaymentMethod.CASH : PaymentMethod.valueOf(request.paymentMethod()); }
         catch (IllegalArgumentException ex) { throw new AppException("Phương thức thanh toán không hợp lệ", HttpStatus.BAD_REQUEST); }
-        if (method != PaymentMethod.CASH && method != PaymentMethod.COUNTER_CASH && method != PaymentMethod.POS
-                && method != PaymentMethod.VIETQR && method != PaymentMethod.PAYOS) {
+        if (method != PaymentMethod.CASH && method != PaymentMethod.COUNTER_CASH && method != PaymentMethod.POS) {
             throw new AppException("Phương thức thanh toán " + method + " không được hỗ trợ tại quầy tiếp đón", HttpStatus.BAD_REQUEST);
         }
         Account staff = accountRepository.findById(staffUserId).orElse(null);

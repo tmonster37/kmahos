@@ -69,4 +69,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     long countCompletedBookingsBetweenDates(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 
     List<Booking> findAllByTimeSlot_DoctorSchedule_DoctorScheduleIdAndDeletedFalse(UUID scheduleId);
+
+    boolean existsByPatientProfile_PatientProfileIdAndDeletedFalseAndStatusIn(
+            UUID patientProfileId,
+            java.util.Collection<com.hospital.api.constant.BookingStatus> statuses
+    );
 }

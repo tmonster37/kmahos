@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createBookingPayment, getVerifiedPayment } from '../services/bookingPayment';
+import {
+  createBookingPayment,
+  getVerifiedPayment,
+  createKioskBookingPayment,
+  getVerifiedKioskPayment
+} from '../services/bookingPayment';
 
 describe('booking payment trust boundary', () => {
   it('uses the exact booking code and server price when creating a pending order', async () => {
@@ -36,5 +41,23 @@ describe('booking payment trust boundary', () => {
     const http = { post: vi.fn().mockResolvedValue({ data }) };
     expect(await getVerifiedPayment(http, { orderCode: 123 })).toEqual(data);
     expect(await getVerifiedPayment(http, { orderCode: 456 })).toBeNull();
+  });
+
+  it('uses public kiosk endpoints when creating and verifying kiosk VietQR payments', async () => {
+    const http = {
+      post: vi
+        .fn()
+        .mockResolvedValueOnce({ data: { txnRef: 'TNT789', orderCode: 789, status: 'PENDING' } })
+        .mockResolvedValueOnce({ data: { orderCode: 789, status: 'SUCCESS', isVerified: true } })
+    };
+    const qr = await createKioskBookingPayment(http, { bookingCode: 'KIOSK-01', price: 150000 });
+    expect(http.post).toHaveBeenNthCalledWith(1, '/api/payment/kiosk/vietqr', null, {
+      params: { bookingCode: 'KIOSK-01' }
+    });
+    expect(qr.orderCode).toBe(789);
+
+    const verified = await getVerifiedKioskPayment(http, 'KIOSK-01', qr);
+    expect(http.post).toHaveBeenNthCalledWith(2, '/api/payment/kiosk/sync/KIOSK-01');
+    expect(verified?.status).toBe('SUCCESS');
   });
 });

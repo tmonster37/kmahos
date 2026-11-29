@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrandHeader } from '@/components/brand/BrandHeader';
 import { authRepository } from '@/features/auth/auth.repository';
 import { tokens } from '@/theme/tokens';
@@ -21,6 +24,9 @@ export default function ForgotPasswordScreen() {
     email?: string;
     phoneNumber?: string;
   }>();
+
+  const newPasswordRef = useRef<any>(null);
+  const confirmPasswordRef = useRef<any>(null);
 
   const [step, setStep] = useState<'requestOtp' | 'resetPassword'>(
     searchParams.step === 'newPassword' ? 'resetPassword' : 'requestOtp'
@@ -40,6 +46,9 @@ export default function ForgotPasswordScreen() {
     const timer = setInterval(() => {
       setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
+    if (typeof (timer as any)?.unref === 'function') {
+      (timer as any).unref();
+    }
     return () => clearInterval(timer);
   }, [cooldown]);
 
@@ -145,162 +154,214 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContainer} testID="forgot-password-screen">
-      <View style={styles.card}>
-        <BrandHeader
-          title="Khôi Phục Mật Khẩu"
-          subtitle={
-            step === 'requestOtp'
-              ? 'Nhập số điện thoại hoặc email đã đăng ký để nhận mã OTP xác thực khôi phục tài khoản'
-              : 'Nhập mã xác thực 6 số và thiết lập mật khẩu mới'
-          }
-          logoSize={48}
-          align="center"
-        />
+    <SafeAreaView style={styles.keyboardContainer} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        testID="forgot-password-screen"
+      >
+      <ScrollView
+        contentContainerStyle={styles.scrollContainer}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.card}>
+          <BrandHeader
+            title="Khôi Phục Mật Khẩu"
+            subtitle={
+              step === 'requestOtp'
+                ? 'Nhập số điện thoại hoặc email đã đăng ký để nhận mã OTP xác thực khôi phục tài khoản'
+                : 'Nhập mã xác thực 6 số và thiết lập mật khẩu mới'
+            }
+            logoSize={48}
+            align="center"
+          />
 
-        {errorMessage ? (
-          <View style={styles.errorBox} accessibilityRole="alert">
-            <Text style={styles.errorText} testID="forgot-password-error">
-              {errorMessage}
+          {errorMessage ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Text style={styles.errorText} testID="forgot-password-error">
+                {errorMessage}
+              </Text>
+            </View>
+          ) : null}
+
+          {successMessage ? (
+            <View style={styles.successBox}>
+              <Text style={styles.successText} testID="forgot-password-success">
+                {successMessage}
+              </Text>
+            </View>
+          ) : null}
+
+          {step === 'requestOtp' ? (
+            <>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Số điện thoại hoặc Email *</Text>
+                <TextInput
+                  testID="recovery-identifier-input"
+                  accessibilityLabel="Số điện thoại hoặc Email"
+                  style={[styles.input, errorMessage?.includes('số điện thoại') && styles.inputError]}
+                  value={identifier}
+                  onChangeText={(t) => {
+                    setIdentifier(t);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  placeholder="Nhập số điện thoại hoặc email"
+                  placeholderTextColor={tokens.colors.textMuted}
+                  autoCapitalize="none"
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleRequestOtp()}
+                  editable={!submitting}
+                />
+              </View>
+
+              <Pressable
+                testID="recovery-request-otp-button"
+                accessibilityRole="button"
+                accessibilityLabel="Nhận mã xác thực OTP"
+                style={[styles.button, submitting && styles.buttonDisabled]}
+                onPress={handleRequestOtp}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color={tokens.colors.surface} />
+                ) : (
+                  <Text style={styles.buttonText}>Nhận mã xác thực OTP</Text>
+                )}
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Mã xác thực OTP (6 chữ số) *</Text>
+                <TextInput
+                  testID="recovery-otp-input"
+                  accessibilityLabel="Mã xác thực OTP 6 số"
+                  style={[styles.otpInput, errorMessage?.includes('mã OTP') && styles.inputError]}
+                  value={otpCode}
+                  onChangeText={(text) => {
+                    setOtpCode(text.replace(/[^0-9]/g, '').slice(0, 6));
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  returnKeyType="next"
+                  onSubmitEditing={() => newPasswordRef.current?.focus()}
+                  blurOnSubmit={false}
+                  placeholder="123456"
+                  placeholderTextColor={tokens.colors.textMuted}
+                  editable={!submitting}
+                />
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Mật khẩu mới *</Text>
+                <TextInput
+                  ref={newPasswordRef}
+                  testID="recovery-new-password-input"
+                  accessibilityLabel="Mật khẩu mới"
+                  style={[styles.input, errorMessage?.includes('Mật khẩu mới') && styles.inputError]}
+                  value={newPassword}
+                  onChangeText={(t) => {
+                    setNewPassword(t);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  secureTextEntry
+                  returnKeyType="next"
+                  onSubmitEditing={() => confirmPasswordRef.current?.focus()}
+                  blurOnSubmit={false}
+                  placeholder="Tối thiểu 6 ký tự"
+                  placeholderTextColor={tokens.colors.textMuted}
+                  editable={!submitting}
+                />
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Xác nhận mật khẩu mới *</Text>
+                <TextInput
+                  ref={confirmPasswordRef}
+                  testID="recovery-confirm-password-input"
+                  accessibilityLabel="Xác nhận mật khẩu mới"
+                  style={[styles.input, errorMessage?.includes('không khớp') && styles.inputError]}
+                  value={confirmPassword}
+                  onChangeText={(t) => {
+                    setConfirmPassword(t);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  secureTextEntry
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleResetPassword()}
+                  placeholder="Nhập lại mật khẩu mới"
+                  placeholderTextColor={tokens.colors.textMuted}
+                  editable={!submitting}
+                />
+              </View>
+
+              <Pressable
+                testID="recovery-submit-button"
+                accessibilityRole="button"
+                accessibilityLabel="Cập nhật mật khẩu mới"
+                style={[styles.button, submitting && styles.buttonDisabled]}
+                onPress={handleResetPassword}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color={tokens.colors.surface} />
+                ) : (
+                  <Text style={styles.buttonText}>Cập nhật mật khẩu mới</Text>
+                )}
+              </Pressable>
+
+              <View style={styles.resendContainer}>
+                {cooldown > 0 ? (
+                  <Text style={styles.cooldownText}>
+                    Gửi lại mã OTP sau: <Text style={styles.cooldownNumber}>{cooldown}s</Text>
+                  </Text>
+                ) : (
+                  <Pressable
+                    testID="recovery-resend-button"
+                    onPress={handleResendOtp}
+                    disabled={resending}
+                    style={styles.minTouchTarget}
+                    accessibilityRole="button"
+                    accessibilityLabel="Gửi lại mã OTP"
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    {resending ? (
+                      <ActivityIndicator size="small" color={tokens.colors.primary} />
+                    ) : (
+                      <Text style={styles.resendButtonText}>Gửi lại mã OTP</Text>
+                    )}
+                  </Pressable>
+                )}
+              </View>
+            </>
+          )}
+
+          <Pressable
+            testID="recovery-back-login-link"
+            style={styles.backLink}
+            onPress={() => router.push('/(auth)/login' as any)}
+            disabled={submitting}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại Đăng nhập"
+          >
+            <Text style={styles.backLinkText}>
+              Quay lại <Text style={styles.linkHighlight}>Đăng nhập</Text>
             </Text>
-          </View>
-        ) : null}
-
-        {successMessage ? (
-          <View style={styles.successBox}>
-            <Text style={styles.successText} testID="forgot-password-success">
-              {successMessage}
-            </Text>
-          </View>
-        ) : null}
-
-        {step === 'requestOtp' ? (
-          <>
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Số điện thoại hoặc Email *</Text>
-              <TextInput
-                testID="recovery-identifier-input"
-                accessibilityLabel="Số điện thoại hoặc Email"
-                style={styles.input}
-                value={identifier}
-                onChangeText={setIdentifier}
-                placeholder="Nhập số điện thoại hoặc email"
-                autoCapitalize="none"
-                editable={!submitting}
-              />
-            </View>
-
-            <Pressable
-              testID="recovery-request-otp-button"
-              accessibilityRole="button"
-              style={[styles.button, submitting && styles.buttonDisabled]}
-              onPress={handleRequestOtp}
-              disabled={submitting}
-            >
-              {submitting ? (
-                <ActivityIndicator color={tokens.colors.surface} />
-              ) : (
-                <Text style={styles.buttonText}>Nhận mã xác thực OTP</Text>
-              )}
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Mã xác thực OTP (6 chữ số) *</Text>
-              <TextInput
-                testID="recovery-otp-input"
-                accessibilityLabel="Mã xác thực OTP 6 số"
-                style={styles.otpInput}
-                value={otpCode}
-                onChangeText={(text) => setOtpCode(text.replace(/[^0-9]/g, '').slice(0, 6))}
-                keyboardType="number-pad"
-                maxLength={6}
-                placeholder="123456"
-                editable={!submitting}
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Mật khẩu mới *</Text>
-              <TextInput
-                testID="recovery-new-password-input"
-                accessibilityLabel="Mật khẩu mới"
-                style={styles.input}
-                value={newPassword}
-                onChangeText={setNewPassword}
-                secureTextEntry
-                placeholder="Tối thiểu 6 ký tự"
-                editable={!submitting}
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Xác nhận mật khẩu mới *</Text>
-              <TextInput
-                testID="recovery-confirm-password-input"
-                accessibilityLabel="Xác nhận mật khẩu mới"
-                style={styles.input}
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                secureTextEntry
-                placeholder="Nhập lại mật khẩu mới"
-                editable={!submitting}
-              />
-            </View>
-
-            <Pressable
-              testID="recovery-submit-button"
-              accessibilityRole="button"
-              style={[styles.button, submitting && styles.buttonDisabled]}
-              onPress={handleResetPassword}
-              disabled={submitting}
-            >
-              {submitting ? (
-                <ActivityIndicator color={tokens.colors.surface} />
-              ) : (
-                <Text style={styles.buttonText}>Cập nhật mật khẩu mới</Text>
-              )}
-            </Pressable>
-
-            <View style={styles.resendContainer}>
-              {cooldown > 0 ? (
-                <Text style={styles.cooldownText}>
-                  Gửi lại mã OTP sau: <Text style={styles.cooldownNumber}>{cooldown}s</Text>
-                </Text>
-              ) : (
-                <Pressable
-                  testID="recovery-resend-button"
-                  onPress={handleResendOtp}
-                  disabled={resending}
-                >
-                  {resending ? (
-                    <ActivityIndicator size="small" color={tokens.colors.primary} />
-                  ) : (
-                    <Text style={styles.resendButtonText}>Gửi lại mã OTP</Text>
-                  )}
-                </Pressable>
-              )}
-            </View>
-          </>
-        )}
-
-        <Pressable
-          testID="recovery-back-login-link"
-          style={styles.backLink}
-          onPress={() => router.push('/(auth)/login' as any)}
-          disabled={submitting}
-        >
-          <Text style={styles.backLinkText}>
-            Quay lại <Text style={styles.linkHighlight}>Đăng nhập</Text>
-          </Text>
-        </Pressable>
-      </View>
-    </ScrollView>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardContainer: {
+    flex: 1,
+    backgroundColor: tokens.colors.background,
+  },
   scrollContainer: {
     flexGrow: 1,
     justifyContent: 'center',
@@ -318,18 +379,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 16,
     elevation: 2,
-  },
-  title: {
-    fontSize: tokens.typography.title,
-    fontWeight: '700',
-    color: tokens.colors.primaryDark,
-    marginBottom: tokens.spacing.xs,
-  },
-  subtitle: {
-    fontSize: tokens.typography.caption,
-    color: tokens.colors.textSecondary,
-    marginBottom: tokens.spacing.lg,
-    lineHeight: 20,
   },
   errorBox: {
     backgroundColor: tokens.colors.dangerBg,
@@ -375,7 +424,10 @@ const styles = StyleSheet.create({
     fontSize: tokens.typography.body,
     color: tokens.colors.textPrimary,
     backgroundColor: tokens.colors.surface,
-    minHeight: 44,
+    minHeight: 48,
+  },
+  inputError: {
+    borderColor: tokens.colors.danger,
   },
   otpInput: {
     borderWidth: 1,
@@ -383,16 +435,16 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.input,
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.md,
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '700',
-    letterSpacing: 6,
+    letterSpacing: 8,
     textAlign: 'center',
     color: tokens.colors.primaryDark,
     backgroundColor: tokens.colors.surface,
     minHeight: 52,
   },
   button: {
-    marginTop: tokens.spacing.sm,
+    marginTop: tokens.spacing.md,
     backgroundColor: tokens.colors.primary,
     borderRadius: tokens.radius.button,
     paddingVertical: tokens.spacing.md,
@@ -409,10 +461,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   resendContainer: {
-    marginTop: tokens.spacing.md,
+    marginTop: tokens.spacing.lg,
     alignItems: 'center',
-    minHeight: 36,
+    minHeight: 44,
     justifyContent: 'center',
+  },
+  minTouchTarget: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
   },
   cooldownText: {
     fontSize: tokens.typography.caption,

@@ -62,6 +62,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import { QRCodeCanvas } from "qrcode.react";
 import axiosInstance from "../../services/AxiosInstance";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { printReceipt, printShiftReconciliation } from "../../utils/printHelper";
 
 export function isBillTotalAmountValid(billOrAmount) {
@@ -115,7 +116,7 @@ export async function executeCashierPayment({
         notes: `Thu viện phí tại quầy cho ${targetBookingCode} qua ${methodToSend}`
     });
 
-    return res.data?.data || res.data;
+    return unwrapApiData(res, null);
 }
 
 export default function CashierPage() {
@@ -182,7 +183,7 @@ export default function CashierPage() {
         // 1. Tải danh sách chờ thu tiền
         try {
             const pendingRes = await axiosInstance.get("/api/cashier/pending-bills");
-            const bills = pendingRes.data?.data || pendingRes.data || [];
+            const bills = unwrapApiData(pendingRes, []);
             setPendingBills(Array.isArray(bills) ? bills : []);
         } catch (err) {
             console.error("Lỗi tải danh sách chờ thu tiền:", err);
@@ -193,7 +194,7 @@ export default function CashierPage() {
         // 2. Tải lịch sử giao dịch thu ngân
         try {
             const historyRes = await axiosInstance.get("/api/cashier/history");
-            const history = historyRes.data?.data || historyRes.data || [];
+            const history = unwrapApiData(historyRes, []);
             const formattedHistory = Array.isArray(history) ? history : [];
             setPaidHistory(formattedHistory);
 
@@ -246,7 +247,7 @@ export default function CashierPage() {
         setHistoryError("");
         try {
             const historyRes = await axiosInstance.get("/api/cashier/history");
-            const history = historyRes.data?.data || historyRes.data || [];
+            const history = unwrapApiData(historyRes, []);
             const formattedHistory = Array.isArray(history) ? history : [];
             setPaidHistory(formattedHistory);
 
@@ -307,7 +308,7 @@ export default function CashierPage() {
                 description: `VP ${targetBookingCode}`
             });
 
-            const gatewayData = res.data?.data || res.data;
+            const gatewayData = unwrapApiData(res, null);
             if (gatewayData) {
                 setPayosData(gatewayData);
                 // Bắt đầu polling theo dõi trạng thái thanh toán thời gian thực
@@ -335,7 +336,7 @@ export default function CashierPage() {
             if (typeof document !== "undefined" && document.hidden) return;
             try {
                 const statusRes = await axiosInstance.get(`/api/payment/status/${txnRef}`);
-                const statusData = statusRes.data?.data || statusRes.data;
+                const statusData = unwrapApiData(statusRes, null);
 
                 if (statusData && statusData.status === "SUCCESS") {
                     clearInterval(pollingTimerRef.current);
@@ -358,7 +359,7 @@ export default function CashierPage() {
 
         try {
             const syncRes = await axiosInstance.post(`/api/payment/payos/sync/${payosData.orderCode}`);
-            const syncData = syncRes.data?.data || syncRes.data;
+            const syncData = unwrapApiData(syncRes, null);
 
             if (syncData && syncData.status === "SUCCESS") {
                 if (pollingTimerRef.current) {
@@ -396,7 +397,7 @@ export default function CashierPage() {
                 notes: `Thanh toán thành công qua ${method} (Mã GD: ${txnRef || "N/A"})`
             });
 
-            const receipt = res.data?.data || res.data;
+            const receipt = unwrapApiData(res, null);
             setReceiptData(receipt);
             setPaymentSuccess(true);
             await loadData();
@@ -481,7 +482,7 @@ export default function CashierPage() {
                 notes: `Thu viện phí tại quầy cho ${targetBookingCode} qua ${methodToSend}`
             });
 
-            const receipt = res.data?.data || res.data;
+            const receipt = unwrapApiData(res, null);
             setReceiptData(receipt);
             setPaymentSuccess(true);
             if (pollingTimerRef.current) {
@@ -1771,10 +1772,10 @@ export default function CashierPage() {
                                                                     <Box display="flex" justifyContent="space-between" alignItems="center" mb={0.5}>
                                                                         <Typography variant="caption" color="text.secondary">Số tài khoản:</Typography>
                                                                         <Box display="flex" alignItems="center" gap={0.5}>
-                                                                            <Typography variant="caption" fontWeight="bold">{payosData?.accountNumber || "Chưa có dữ liệu"}</Typography>
-                                                                            <Tooltip title={!payosData?.accountNumber ? "Chưa có dữ liệu để sao chép" : (copiedField === "acc" ? "Đã chép!" : "Sao chép")}>
+                                                                            <Typography variant="caption" fontWeight="bold">{payosData?.bankAccountNo || payosData?.accountNumber || "Chưa có dữ liệu"}</Typography>
+                                                                            <Tooltip title={!(payosData?.bankAccountNo || payosData?.accountNumber) ? "Chưa có dữ liệu để sao chép" : (copiedField === "acc" ? "Đã chép!" : "Sao chép")}>
                                                                                 <span>
-                                                                                    <IconButton size="small" disabled={!payosData?.accountNumber} onClick={() => payosData?.accountNumber && handleCopy(payosData.accountNumber, "acc")} sx={{ p: 0.2 }}>
+                                                                                    <IconButton size="small" disabled={!(payosData?.bankAccountNo || payosData?.accountNumber)} onClick={() => (payosData?.bankAccountNo || payosData?.accountNumber) && handleCopy(payosData?.bankAccountNo || payosData?.accountNumber, "acc")} sx={{ p: 0.2 }}>
                                                                                         {copiedField === "acc" ? <CheckIcon fontSize="inherit" color="success" /> : <ContentCopyIcon fontSize="inherit" />}
                                                                                     </IconButton>
                                                                                 </span>
@@ -1838,13 +1839,13 @@ export default function CashierPage() {
                                                                 >
                                                                     {payosSyncing ? "Đang đồng bộ..." : "Đồng Bộ PayOS Ngay"}
                                                                 </Button>
-                                                                {payosData?.checkoutUrl && (
+                                                                {(payosData?.paymentUrl || payosData?.checkoutUrl) && (
                                                                     <Button
                                                                         size="small"
                                                                         variant="text"
                                                                         color="secondary"
                                                                         endIcon={<OpenInNewIcon />}
-                                                                        href={payosData.checkoutUrl}
+                                                                        href={payosData.paymentUrl || payosData.checkoutUrl}
                                                                         target="_blank"
                                                                         sx={{ borderRadius: 1.5, fontSize: "0.75rem" }}
                                                                     >

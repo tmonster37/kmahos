@@ -25,29 +25,71 @@ export function RecordSummaryCard({ record, onPress }: RecordSummaryCardProps) {
         ? 'Đang trong quá trình khám / chờ kết quả'
         : record.state || MISSING_CLINICAL_TEXT;
 
+  const isCompleted = record.state === 'COMPLETED';
+
   return (
     <Pressable
       testID={`record-card-${record.recordId}`}
-      style={styles.card}
+      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
       onPress={() => onPress(record.recordId)}
+      accessibilityRole="button"
+      accessibilityLabel={`Xem chi tiết bệnh án ${record.bookingCode || record.recordId}`}
     >
       <View style={styles.headerRow}>
-        <Text style={styles.code}>
-          {record.bookingCode && record.bookingCode.trim()
-            ? `Phiếu khám ${record.bookingCode}`
-            : `Bệnh án #${record.recordId}`}
-        </Text>
-        <Text style={styles.state} testID={`record-state-${record.recordId}`}>
-          {stateLabel}
+        <View style={styles.codeContainer}>
+          <Text style={styles.code}>
+            {record.bookingCode && record.bookingCode.trim()
+              ? `Phiếu khám ${record.bookingCode}`
+              : `Bệnh án #${record.recordId}`}
+          </Text>
+        </View>
+        <View style={[styles.badge, isCompleted ? styles.badgeSuccess : styles.badgeWarning]}>
+          <Text
+            style={[styles.state, isCompleted ? styles.stateSuccess : styles.stateWarning]}
+            testID={`record-state-${record.recordId}`}
+          >
+            {stateLabel}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.metaRow}>
+        <Text style={styles.metaLabel}>👤 Người khám:</Text>
+        <Text
+          style={styles.metaValue}
+          testID={`record-patient-${record.recordId}`}
+        >
+          {record.patientName && record.patientName.trim() ? record.patientName : MISSING_CLINICAL_TEXT}
         </Text>
       </View>
 
-      <Text style={styles.meta}>
-        Bác sĩ: {record.doctorName && record.doctorName.trim() ? record.doctorName : MISSING_CLINICAL_TEXT}
-      </Text>
-      <Text style={styles.meta} testID={`record-diagnosis-${record.recordId}`}>
-        Chẩn đoán: {diagnosisText}
-      </Text>
+      <View style={styles.metaRow}>
+        <Text style={styles.metaLabel}>📅 Ngày khám:</Text>
+        <Text
+          style={styles.metaValue}
+          testID={`record-date-${record.recordId}`}
+        >
+          {record.completedAt && record.completedAt.trim() ? record.completedAt : MISSING_CLINICAL_TEXT}
+        </Text>
+      </View>
+
+      <View style={styles.metaRow}>
+        <Text style={styles.metaLabel}>👨‍⚕️ Bác sĩ:</Text>
+        <Text style={styles.metaValue}>
+          {record.doctorName && record.doctorName.trim() ? record.doctorName : MISSING_CLINICAL_TEXT}
+        </Text>
+      </View>
+
+      <View style={styles.metaRow}>
+        <Text style={styles.metaLabel}>🩺 Chẩn đoán:</Text>
+        <Text
+          style={styles.diagnosisValue}
+          testID={`record-diagnosis-${record.recordId}`}
+          numberOfLines={2}
+        >
+          {diagnosisText}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -59,27 +101,75 @@ const styles = StyleSheet.create({
     padding: tokens.spacing.lg,
     borderWidth: 1,
     borderColor: tokens.colors.border,
-    marginBottom: tokens.spacing.sm,
+    marginBottom: tokens.spacing.md,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  cardPressed: {
+    backgroundColor: tokens.colors.hoverBg,
+    borderColor: tokens.colors.primary,
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: tokens.spacing.xs,
+    alignItems: 'center',
+    marginBottom: tokens.spacing.sm,
+    flexWrap: 'wrap',
+    gap: tokens.spacing.xs,
+  },
+  codeContainer: {
+    flexShrink: 1,
   },
   code: {
     fontSize: tokens.typography.subtitle,
     fontWeight: '700',
     color: tokens.colors.textPrimary,
   },
+  badge: {
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: tokens.radius.pill,
+  },
+  badgeSuccess: {
+    backgroundColor: tokens.colors.successBg,
+  },
+  badgeWarning: {
+    backgroundColor: tokens.colors.warningBg,
+  },
   state: {
     fontSize: tokens.typography.caption,
     fontWeight: '600',
-    color: tokens.colors.primaryDark,
   },
-  meta: {
+  stateSuccess: {
+    color: tokens.colors.success,
+  },
+  stateWarning: {
+    color: tokens.colors.warning,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    marginTop: 4,
+  },
+  metaLabel: {
     fontSize: tokens.typography.caption,
     color: tokens.colors.textSecondary,
-    marginTop: 2,
+    fontWeight: '500',
+    width: 105,
+  },
+  metaValue: {
+    flex: 1,
+    fontSize: tokens.typography.caption,
+    color: tokens.colors.textPrimary,
+    fontWeight: '600',
+  },
+  diagnosisValue: {
+    flex: 1,
+    fontSize: tokens.typography.caption,
+    color: tokens.colors.primaryDark,
+    fontWeight: '600',
   },
 });
-

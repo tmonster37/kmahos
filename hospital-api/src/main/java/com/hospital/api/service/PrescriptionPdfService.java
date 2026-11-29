@@ -61,10 +61,54 @@ public class PrescriptionPdfService {
     }
 
     @Transactional(readOnly = true)
-    public String getPrescriptionHash(String prescriptionCode) {
-        Prescription prescription = prescriptionRepository.findByPrescriptionCode(prescriptionCode)
+    public String getAuthorizedPrescriptionHash(String prescriptionCode, java.util.UUID currentUserId, boolean isStaff) {
+        Prescription prescription = findPrescription(prescriptionCode);
+        enforceOwnerOrStaff(prescription, currentUserId, isStaff);
+        MedicalExaminationRecord record = prescription.getMedicalRecord();
+        Doctor doctor = record != null ? record.getDoctor() : null;
+        String doctorIdStr = doctor != null ? doctor.getDoctorId().toString() : "UNKNOWN";
+        return generatePrescriptionHash(prescription.getPrescriptionCode(), doctorIdStr, prescription.getCreatedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] generateAuthorizedPrescriptionPdf(String prescriptionCode, String suppliedHash, java.util.UUID currentUserId, boolean isStaff) {
+        Prescription prescription = findPrescription(prescriptionCode);
+        if (suppliedHash != null && !suppliedHash.isBlank()) {
+            PrescriptionVerificationResponse verification = verifyPrescription(prescriptionCode, suppliedHash);
+            if (!verification.valid()) {
+                throw new AppException("Chữ ký số đơn thuốc không hợp lệ", HttpStatus.FORBIDDEN);
+            }
+            return generatePrescriptionPdf(prescriptionCode);
+        }
+        enforceOwnerOrStaff(prescription, currentUserId, isStaff);
+        return generatePrescriptionPdf(prescriptionCode);
+    }
+
+    private Prescription findPrescription(String prescriptionCode) {
+        return prescriptionRepository.findByPrescriptionCode(prescriptionCode)
                 .or(() -> prescriptionRepository.findByMedicalRecordBookingBookingCode(prescriptionCode))
                 .orElseThrow(() -> new AppException("Không tìm thấy đơn thuốc", HttpStatus.NOT_FOUND));
+    }
+
+    private void enforceOwnerOrStaff(Prescription prescription, java.util.UUID currentUserId, boolean isStaff) {
+        if (isStaff) {
+            return;
+        }
+        if (currentUserId == null) {
+            throw new AppException("Vui lòng đăng nhập hoặc cung cấp mã xác thực hợp lệ để xem đơn thuốc", HttpStatus.UNAUTHORIZED);
+        }
+        MedicalExaminationRecord record = prescription.getMedicalRecord();
+        java.util.UUID ownerId = (record != null && record.getPatientProfile() != null && record.getPatientProfile().getAccount() != null)
+                ? record.getPatientProfile().getAccount().getUserId()
+                : null;
+        if (ownerId == null || !ownerId.equals(currentUserId)) {
+            throw new AppException("Bạn không có quyền truy cập đơn thuốc của bệnh nhân khác", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public String getPrescriptionHash(String prescriptionCode) {
+        Prescription prescription = findPrescription(prescriptionCode);
         MedicalExaminationRecord record = prescription.getMedicalRecord();
         Doctor doctor = record != null ? record.getDoctor() : null;
         String doctorIdStr = doctor != null ? doctor.getDoctorId().toString() : "UNKNOWN";

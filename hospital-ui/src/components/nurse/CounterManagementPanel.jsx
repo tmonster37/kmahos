@@ -69,6 +69,7 @@ import axiosInstance from "../../services/AxiosInstance";
 import { playChime, speakCounterCall, speakCashierCall, speakPatientCall, getVietnameseVoice } from "../../services/voiceService";
 import { printReceipt } from "../../utils/printHelper";
 import { formatCurrency, formatDate } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 
 export default function CounterManagementPanel({ onPatientDispatched, onOpenPayModal, refreshTrigger, rooms = [], queueList = [], callPatientTrigger = null, onClearCallTrigger = null }) {
   const [counters, setCounters] = useState([]);
@@ -191,7 +192,7 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
       const scheduledMatch = pool.find(r =>
         r.waitingCount === minWait &&
         ((activeTicket.dispatchedRoomId && String(r.roomId) === String(activeTicket.dispatchedRoomId)) ||
-         (activeTicket.roomName && r.roomName === activeTicket.roomName))
+          (activeTicket.roomName && r.roomName === activeTicket.roomName))
       );
       if (scheduledMatch) return scheduledMatch;
     }
@@ -267,8 +268,9 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
     try {
       setLoadingCounters(true);
       const res = await axiosInstance.get("/api/counters");
-      const list = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []));
-      
+      const rawList = unwrapApiData(res, []);
+      const list = Array.isArray(rawList) ? rawList : [];
+
       const enhancedList = (list && list.length > 0) ? list.map(c => {
         let name = c.counterName;
         if (c.counterCode === "CTR-01" && !name.includes("Thu Tiền Khám")) name = "Quầy 1 - Tiếp đón Thường & Thu Tiền Khám";
@@ -318,7 +320,8 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
     try {
       setLoadingQueue(true);
       const res = await axiosInstance.get(`/api/counters/${cId}/queue`);
-      const list = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []));
+      const rawList = unwrapApiData(res, []);
+      const list = Array.isArray(rawList) ? rawList : [];
       setCounterQueue(list);
 
       // Cập nhật vé đang gọi tại quầy nếu có vé CALLING từ backend
@@ -328,12 +331,12 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
           if (prev) {
             if (String(prev.ticketId) === String(calling.ticketId) || prev.bookingCode === calling.bookingCode) {
               const updated = { ...prev, ...calling };
-              try { sessionStorage.setItem("tnt_active_counter_ticket", JSON.stringify(updated)); } catch (_) {}
+              try { sessionStorage.setItem("tnt_active_counter_ticket", JSON.stringify(updated)); } catch (_) { }
               return updated;
             }
             return prev;
           }
-          try { sessionStorage.setItem("tnt_active_counter_ticket", JSON.stringify(calling)); } catch (_) {}
+          try { sessionStorage.setItem("tnt_active_counter_ticket", JSON.stringify(calling)); } catch (_) { }
           return calling;
         });
       }
@@ -349,7 +352,7 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
   const fetchPendingBills = async () => {
     try {
       const res = await axiosInstance.get("/api/cashier/pending-bills").catch(() => ({ data: [] }));
-      const list = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : []);
+      const list = unwrapApiData(res, []);
       setPendingBills(list);
     } catch (err) {
       console.error("Lỗi tải các khoản chờ thu:", err);
@@ -397,7 +400,7 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
     const callTargetPhrase = ticketIdPhrase
       ? `Xin mời bệnh nhân ${priorityPrefix}${ticket.patientName}, ${ticketIdPhrase}`
       : `Xin mời bệnh nhân ${priorityPrefix}${ticket.patientName}`;
-    
+
     // Tạo câu thoại chuyên trách theo từng loại quầy nghiệp vụ
     let sentence = `${callTargetPhrase}, đến ${cName} để làm thủ tục.`;
     if (cCode === "CTR-01" || cName.includes("Thu Tiền Khám")) {
@@ -463,7 +466,7 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
     setPayosSyncing(true);
     try {
       const res = await axiosInstance.post(`/api/payment/payos/sync/${payosData.orderCode}`);
-      const data = res?.data?.data || res?.data;
+      const data = unwrapApiData(res, null);
       if (data?.status === "SUCCESS" || data?.status === "PAID") {
         setPayosVerified(true);
         setModalAlert({
@@ -510,18 +513,19 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
         type: "PAY_BOOKING",
         description: `VP ${ticket.ticketCode || ""} ${ticket.bookingCode || "TNT"}`.trim()
       });
-      const data = res?.data?.data || res?.data;
+      const data = unwrapApiData(res, null);
       if (data) {
         setPayosData({
           orderCode: data.orderCode,
           txnRef: data.txnRef,
           bankName: data.bankName,
-          accountNumber: data.bankAccount,
+          accountNumber: data.bankAccountNo || data.bankAccount,
           accountName: data.accountHolder,
           bin: data.bankBin || "970422",
           amount: data.amount,
-          transferContent: data.providerRef || data.description,
-          qrUrl: data.qrImageUrl || data.qrCode
+          transferContent: data.transferContent || data.providerRef || data.description,
+          qrUrl: data.qrImageUrl || data.qrCode,
+          paymentUrl: data.paymentUrl || data.checkoutUrl || null
         });
       }
     } catch (err) {
@@ -542,7 +546,7 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
       bookingQueueCode: ticket.bookingQueueCode || ticket.queueCode || null
     };
     updateCurrentCallingTicket(calling);
-    const identifier = calling.ticketCode 
+    const identifier = calling.ticketCode
       ? `[${calling.ticketCode}]`
       : (calling.bookingCode ? `[Hẹn: ${calling.bookingCode}]` : "");
     setFeedback({
@@ -582,7 +586,7 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
       // 1. Thử gọi qua API backend cho các vé bốc tại quầy
       try {
         const res = await axiosInstance.post(`/api/counters/${selectedCounterId}/call-next`);
-        ticket = res?.data?.data || res?.data;
+        ticket = unwrapApiData(res, null);
       } catch (backendErr) {
         // 2. Nếu quầy chưa có vé bốc riêng, tự động lấy bệnh nhân đang chờ nộp viện phí tiếp theo
         const nextInWaiting = filteredWaitingQueue[0] || mergedQueue.find(t => t.status === "WAITING");
@@ -601,7 +605,7 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
           bookingQueueCode: ticket.bookingQueueCode || ticket.queueCode || null
         };
         updateCurrentCallingTicket(calling);
-        const identifier = calling.ticketCode 
+        const identifier = calling.ticketCode
           ? `[${calling.ticketCode}]`
           : (calling.bookingCode ? `[Hẹn: ${calling.bookingCode}]` : "");
         setFeedback({
@@ -782,9 +786,9 @@ export default function CounterManagementPanel({ onPatientDispatched, onOpenPayM
           paidAt: new Date().toLocaleTimeString("vi-VN") + " " + formatDate(new Date()),
           items: result.testItems.length > 0
             ? [
-                ...(result.consultationFee > 0 ? [{ itemName: "Công khám lâm sàng chuyên khoa", quantity: 1, totalPrice: result.consultationFee }] : []),
-                ...result.testItems
-              ]
+              ...(result.consultationFee > 0 ? [{ itemName: "Công khám lâm sàng chuyên khoa", quantity: 1, totalPrice: result.consultationFee }] : []),
+              ...result.testItems
+            ]
             : [{ itemName: "Công khám lâm sàng chuyên khoa", quantity: 1, totalPrice: result.consultationFee }]
         };
       }
@@ -2343,7 +2347,7 @@ export async function executePayAndDispatch({
       cashierNotes: paymentNotes || `Thu tiền khám tại quầy dịch vụ cho phiếu ${ticket.ticketCode || ticket.bookingCode || ""}`
     };
     const payRes = await axiosClient.post("/api/nurse/reception/pay-at-clinic", payPayload);
-    receiptData = payRes?.data?.data || payRes?.data;
+    receiptData = unwrapApiData(payRes, null);
     if (testFee <= 0) {
       ticket.isPaid = true;
     }
@@ -2360,7 +2364,7 @@ export async function executePayAndDispatch({
     };
     if (consultationFee === 0) {
       const testRes = await axiosClient.post("/api/cashier/pay", testPayPayload);
-      const cashData = testRes?.data?.data || testRes?.data;
+      const cashData = unwrapApiData(testRes, null);
       if (cashData) {
         receiptData = {
           ...cashData,
@@ -2374,8 +2378,9 @@ export async function executePayAndDispatch({
         console.warn("Lỗi thu phí CLS qua cashier API:", e);
         return null;
       });
-      if (testRes?.data?.data) {
-        receiptData = testRes.data.data;
+      const parsedTestReceipt = unwrapApiData(testRes, null);
+      if (parsedTestReceipt) {
+        receiptData = parsedTestReceipt;
       }
       ticket.isPaid = true;
     }

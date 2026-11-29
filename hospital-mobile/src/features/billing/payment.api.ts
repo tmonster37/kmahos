@@ -62,6 +62,8 @@ export function createPaymentApi(client: AxiosInstance = apiClient): PaymentApi 
 
       const raw = (await client.post('/api/payment/patient/payos/create-link', {
         billId: cleanBillId,
+        returnUrl: 'hospitalmobile://payment/return',
+        cancelUrl: 'hospitalmobile://payment/return?cancel=true',
       })) as unknown as PaymentGatewayResponse;
 
       return {
@@ -81,6 +83,7 @@ export function createPaymentApi(client: AxiosInstance = apiClient): PaymentApi 
         transferContent: raw.transferContent ?? null,
         description: raw.description ?? null,
         orderCode: raw.orderCode != null ? Number(raw.orderCode) : null,
+        manualReconciliationRequired: raw.manualReconciliationRequired ?? false,
       };
     },
 

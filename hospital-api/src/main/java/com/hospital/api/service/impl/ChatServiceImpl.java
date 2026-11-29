@@ -118,7 +118,7 @@ public class ChatServiceImpl implements ChatService {
                     c.getUserId(),
                     c.getFullName(),
                     c.getRole() != null ? c.getRole().name() : "",
-                    c.getPhoneNumber(),
+                    null,
                     c.getAvatar(),
                     latest != null ? latest.getContent() : "Sẵn sàng hỗ trợ tư vấn sức khỏe trực tuyến",
                     latest != null ? latest.getCreatedAt() : null,

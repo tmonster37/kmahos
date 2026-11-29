@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import { pushApi, PushApi, PushPlatform } from './push.api';
 import { sessionStorage, SessionStorage } from '@/features/auth/session.storage';
 
@@ -14,6 +15,10 @@ export const ALLOWED_PATIENT_ROUTES = [
   '/(patient)/bills',
   '/(patient)/notifications',
   '/(patient)/profile',
+  '/(patient)/profiles',
+  '/(patient)/transactions',
+  '/(patient)/settings/notifications',
+  '/(patient)/account',
 ] as const;
 
 export type AllowedPatientRoute = (typeof ALLOWED_PATIENT_ROUTES)[number];
@@ -56,23 +61,33 @@ export interface PushRegistrationManager {
   revokePushRegistration(): Promise<void>;
 }
 
+async function readStoredValue(key: string): Promise<string | null> {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    return window.localStorage.getItem(key);
+  }
+  return SecureStore.getItemAsync(key);
+}
+
+async function writeStoredValue(key: string, value: string): Promise<void> {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.setItem(key, value);
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
 export function createPushRegistrationManager(
   api: PushApi = pushApi,
-  storage: SessionStorage = sessionStorage
+  _storage: SessionStorage = sessionStorage
 ): PushRegistrationManager {
   return {
     async getOrCreateDeviceInstallId(): Promise<string> {
       try {
-        let installId: string | null = null;
-        if (typeof window !== 'undefined' && window.localStorage) {
-          installId = window.localStorage.getItem(DEVICE_INSTALL_ID_KEY);
-        }
+        let installId = await readStoredValue(DEVICE_INSTALL_ID_KEY);
 
         if (!installId) {
           installId = generateUuid();
-          if (typeof window !== 'undefined' && window.localStorage) {
-            window.localStorage.setItem(DEVICE_INSTALL_ID_KEY, installId);
-          }
+          await writeStoredValue(DEVICE_INSTALL_ID_KEY, installId);
         }
         return installId;
       } catch {
@@ -82,9 +97,7 @@ export function createPushRegistrationManager(
 
     async isPushOptedIn(): Promise<boolean> {
       try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          return window.localStorage.getItem(PUSH_OPT_IN_KEY) === 'true';
-        }
+        return (await readStoredValue(PUSH_OPT_IN_KEY)) === 'true';
       } catch {
         // Fallback
       }
@@ -93,9 +106,7 @@ export function createPushRegistrationManager(
 
     async setPushOptedIn(enabled: boolean): Promise<void> {
       try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem(PUSH_OPT_IN_KEY, enabled ? 'true' : 'false');
-        }
+        await writeStoredValue(PUSH_OPT_IN_KEY, enabled ? 'true' : 'false');
       } catch {
         // Fallback
       }

@@ -29,8 +29,20 @@ public class MedicineReminderServiceImpl {
 
     @Transactional
     public MedicineReminder createReminder(CreateReminderRequest request) {
+        return createReminder(null, request);
+    }
+
+    @Transactional
+    public MedicineReminder createReminder(UUID accountId, CreateReminderRequest request) {
         PatientProfile profile = profileRepository.findById(request.patientProfileId())
                 .orElseThrow(() -> new AppException("Không tìm thấy hồ sơ", HttpStatus.NOT_FOUND));
+
+        if (accountId != null) {
+            UUID ownerId = profile.getAccount() != null ? profile.getAccount().getUserId() : null;
+            if (!accountId.equals(ownerId)) {
+                throw new AppException("Bạn không có quyền tạo lịch nhắc thuốc cho hồ sơ của người khác", HttpStatus.FORBIDDEN);
+            }
+        }
 
         MedicineReminder reminder = MedicineReminder.builder()
                 .patientProfile(profile)
@@ -48,8 +60,22 @@ public class MedicineReminderServiceImpl {
 
     @Transactional
     public void markAsTaken(UUID reminderId) {
+        markAsTaken(null, reminderId);
+    }
+
+    @Transactional
+    public void markAsTaken(UUID accountId, UUID reminderId) {
         MedicineReminder reminder = reminderRepository.findById(reminderId)
                 .orElseThrow(() -> new AppException("Không tìm thấy lịch nhắc", HttpStatus.NOT_FOUND));
+
+        if (accountId != null) {
+            UUID ownerId = (reminder.getPatientProfile() != null && reminder.getPatientProfile().getAccount() != null)
+                    ? reminder.getPatientProfile().getAccount().getUserId()
+                    : null;
+            if (!accountId.equals(ownerId)) {
+                throw new AppException("Bạn không có quyền cập nhật lịch nhắc thuốc của người khác", HttpStatus.FORBIDDEN);
+            }
+        }
 
         reminder.setTakenToday(true);
         reminderRepository.save(reminder);

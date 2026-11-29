@@ -69,7 +69,8 @@ import PaymentQRModal from "../../components/payment/PaymentQRModal";
 import AddOrLinkPatientProfileModal from "../../components/common/AddOrLinkPatientProfileModal";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import axiosInstance from "../../services/AxiosInstance";
-import { formatCurrency, formatDate, formatISODate, isValidPhoneNumber, isValidHealthInsurance } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatISODate } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { printAppointmentTicket } from "../../utils/printHelper";
 import { useAuth } from "../../context/AuthContext";
 import designTokens from "../../theme/designTokens";
@@ -164,6 +165,7 @@ export function useBookingScheduleWorkflow({
     selectedDept,
     selectedDate,
     selectedProfile,
+    isAuthenticated = true,
     axiosClient = axiosInstance,
     onSessionError
 }) {
@@ -310,6 +312,14 @@ export function useBookingScheduleWorkflow({
             setHoldingSecondsLeft(0);
         }
 
+        if (!isAuthenticated) {
+            setSelectedSlot(slot);
+            setReservationId(null);
+            setHoldingSecondsLeft(null);
+            setScheduleError("");
+            return;
+        }
+
         setReservingSlot(true);
         try {
             const res = await axiosClient.post("/api/bookings/reserve-slot", {
@@ -447,16 +457,6 @@ export default function BookingPage({ initialActiveStep, initialBookingResult = 
 
     // New Profile Modal
     const [openNewProfileModal, setOpenNewProfileModal] = useState(false);
-    const [newProfileData, setNewProfileData] = useState({
-        fullName: "",
-        relationship: "Bản thân",
-        phoneNumber: user?.phoneNumber || "",
-        dateOfBirth: "1990-01-01",
-        gender: "MALE",
-        address: "Hà Nội",
-        healthInsuranceNumber: ""
-    });
-    const [creatingProfile, setCreatingProfile] = useState(false);
 
     // Payment & Confirmation States
     const [paymentMethod, setPaymentMethod] = useState("VIETQR"); // VIETQR (PayOS), WALLET, COUNTER
@@ -488,6 +488,7 @@ export default function BookingPage({ initialActiveStep, initialBookingResult = 
         selectedDept,
         selectedDate,
         selectedProfile,
+        isAuthenticated,
         axiosClient: axiosInstance,
         onSessionError: (msg) => setError(msg)
     });
@@ -526,6 +527,7 @@ export default function BookingPage({ initialActiveStep, initialBookingResult = 
     // Callback khi thanh toán Cổng PayOS (VietQR) thành công
     const handleQRPaymentSuccess = () => {
         setOpenQRModal(false);
+        setBookingResult(prev => prev ? { ...prev, isPaid: true } : prev);
         setActiveStep(4);
     };
 
@@ -551,11 +553,15 @@ export default function BookingPage({ initialActiveStep, initialBookingResult = 
         }
     }, [paramDeptId, isAuthenticated]);
 
-    const loadPatientProfiles = () => {
+    const loadPatientProfiles = (preferredProfile = null) => {
         axiosInstance.get("/api/patient-profiles").then((res) => {
-            const list = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
+            const raw = unwrapApiData(res, []);
+            const list = Array.isArray(raw) ? raw : [];
             setProfiles(list);
-            if (list.length > 0 && !selectedProfile) {
+            if (preferredProfile?.patientProfileId) {
+                const matched = list.find(p => p.patientProfileId === preferredProfile.patientProfileId) || preferredProfile;
+                setSelectedProfile(matched);
+            } else if (list.length > 0 && !selectedProfile) {
                 setSelectedProfile(list[0]);
             }
         }).catch(() => {});
@@ -575,56 +581,6 @@ export default function BookingPage({ initialActiveStep, initialBookingResult = 
     }, [deptSearch, departments]);
 
 
-
-    // Tạo hồ sơ mới nhanh
-    const handleCreateNewProfile = async () => {
-        if (!newProfileData.fullName || newProfileData.fullName.trim().length < 2) {
-            setError("Vui lòng nhập họ và tên đầy đủ của bệnh nhân!");
-            return;
-        }
-        if (!newProfileData.phoneNumber || !isValidPhoneNumber(newProfileData.phoneNumber)) {
-            setError("Số điện thoại không hợp lệ! Vui lòng nhập đúng 10 số (bắt đầu bằng 03, 05, 07, 08, 09).");
-            return;
-        }
-        if (newProfileData.healthInsuranceNumber && !isValidHealthInsurance(newProfileData.healthInsuranceNumber)) {
-            setError("Mã thẻ BHYT không hợp lệ! Vui lòng nhập 10-15 ký tự chữ số.");
-            return;
-        }
-        if (newProfileData.dateOfBirth) {
-            const dob = new Date(newProfileData.dateOfBirth);
-            if (dob > new Date()) {
-                setError("Ngày sinh không thể lớn hơn ngày hiện tại!");
-                return;
-            }
-        }
-
-        setCreatingProfile(true);
-        setError("");
-        try {
-            const payload = {
-                ...newProfileData,
-                dateOfBirth: formatISODate(newProfileData.dateOfBirth),
-            };
-            const res = await axiosInstance.post("/api/patient-profiles", payload);
-            const created = res.data?.data || res.data;
-            setProfiles(prev => [created, ...prev]);
-            setSelectedProfile(created);
-            setOpenNewProfileModal(false);
-            setNewProfileData({
-                fullName: "",
-                relationship: "Bản thân",
-                phoneNumber: user?.phoneNumber || "",
-                dateOfBirth: "1990-01-01",
-                gender: "MALE",
-                address: "Hà Nội",
-                healthInsuranceNumber: ""
-            });
-        } catch (err) {
-            setError(err.response?.data?.message || err.message || "Tạo hồ sơ thất bại");
-        } finally {
-            setCreatingProfile(false);
-        }
-    };
 
     // Đặt khám & Cấp phiếu
     const handleFinalBooking = async () => {
@@ -664,10 +620,14 @@ export default function BookingPage({ initialActiveStep, initialBookingResult = 
                 try {
                     const payRes = await axiosInstance.post(`/api/payment/vietqr/create?amount=${amount}&type=PAY_BOOKING&bookingCode=${encodeURIComponent(bookingData.bookingCode)}`);
                     const payData = payRes?.data?.data || payRes?.data || payRes;
+                    if (payData?.paymentUrl) {
+                        setBookingResult(prev => prev ? { ...prev, paymentUrl: payData.paymentUrl } : prev);
+                    }
                     setPaymentModalData(payData);
                     setOpenQRModal(true);
                 } catch (e) {
-                    console.log("PayOS / VietQR error:", e);
+                    console.warn("PayOS / VietQR error:", e);
+                    setError(e?.response?.data?.message || e?.message || "Đã tạo lịch khám nhưng chưa thể khởi tạo mã QR PayOS. Vui lòng thanh toán tại mục Hóa đơn hoặc tại quầy tiếp đón.");
                 }
                 setActiveStep(4);
             } else if (paymentMethod === "WALLET") {
@@ -2230,9 +2190,9 @@ export default function BookingPage({ initialActiveStep, initialBookingResult = 
                 <AddOrLinkPatientProfileModal
                     open={openNewProfileModal}
                     onClose={() => setOpenNewProfileModal(false)}
-                    onSuccess={() => {
+                    onSuccess={(_msg, savedProfile) => {
                         setOpenNewProfileModal(false);
-                        loadPatientProfiles();
+                        loadPatientProfiles(savedProfile);
                     }}
                     userPhone={user?.phoneNumber || ""}
                 />

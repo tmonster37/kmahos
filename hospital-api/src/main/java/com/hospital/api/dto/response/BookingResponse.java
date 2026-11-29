@@ -29,6 +29,7 @@ public record BookingResponse(
         BookingStatus status,
         String symptoms,
         UUID patientProfileId,
+        String patientCode,
         String patientPhone,
         LocalDate patientDob,
         String patientGender,
@@ -50,8 +51,27 @@ public record BookingResponse(
     ) {
         this(bookingId, bookingCode, queueNumber, queueCode, isPriority, priorityReason,
                 bookingDate, startTime, endTime, patientName, doctorName, departmentName,
-                roomName, price, status, symptoms, patientProfileId, patientPhone,
-                patientDob, patientGender, identityNumber, false, null, null, null, null, null);
+                roomName, price, status, symptoms, patientProfileId,
+                PatientProfileResponse.buildPatientCode(patientProfileId),
+                patientPhone, patientDob, patientGender, identityNumber, false, null, null, null, null, null);
+    }
+
+    public BookingResponse(
+            UUID bookingId, String bookingCode, Integer queueNumber, String queueCode,
+            Boolean isPriority, String priorityReason, LocalDate bookingDate,
+            LocalTime startTime, LocalTime endTime, String patientName, String doctorName,
+            String departmentName, String roomName, BigDecimal price, BookingStatus status,
+            String symptoms, UUID patientProfileId, String patientPhone, LocalDate patientDob,
+            String patientGender, String identityNumber, Boolean isPaid,
+            LocalDateTime checkedInAt, LocalDateTime dispatchedAt,
+            String counterTicketCode, Integer counterQueueNumber, String counterName
+    ) {
+        this(bookingId, bookingCode, queueNumber, queueCode, isPriority, priorityReason,
+                bookingDate, startTime, endTime, patientName, doctorName, departmentName,
+                roomName, price, status, symptoms, patientProfileId,
+                PatientProfileResponse.buildPatientCode(patientProfileId),
+                patientPhone, patientDob, patientGender, identityNumber, isPaid,
+                checkedInAt, dispatchedAt, counterTicketCode, counterQueueNumber, counterName);
     }
 
     public static BookingResponse fromEntity(Booking b) {
@@ -82,6 +102,7 @@ public record BookingResponse(
                 b.getStatus(),
                 b.getSymptoms(),
                 p != null ? p.getPatientProfileId() : null,
+                p != null ? PatientProfileResponse.buildPatientCode(p.getPatientProfileId()) : null,
                 p != null ? (p.getPhoneNumber() != null ? p.getPhoneNumber() : (p.getAccount() != null ? p.getAccount().getPhoneNumber() : null)) : null,
                 p != null ? p.getDateOfBirth() : null,
                 p != null && p.getGender() != null ? p.getGender().name() : null,
@@ -117,6 +138,7 @@ public record BookingResponse(
                 this.status,
                 null, // Ẩn triệu chứng bệnh lý
                 null, // Ẩn patientProfileId để tránh lộ khóa chính DB
+                null, // Ẩn patientCode để tránh suy ra prefix UUID
                 maskedPhone,
                 null, // Ẩn ngày sinh chi tiết
                 this.patientGender,

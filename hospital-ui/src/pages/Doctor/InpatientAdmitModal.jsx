@@ -26,6 +26,7 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import PersonIcon from "@mui/icons-material/Person";
 import axiosInstance from "../../services/AxiosInstance";
 import { formatCurrency } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 
 export default function InpatientAdmitModal({ open, onClose, patient, record, onSuccess }) {
     const [departments, setDepartments] = useState([]);
@@ -127,8 +128,9 @@ export default function InpatientAdmitModal({ open, onClose, patient, record, on
         let patientProfileId = patient?.patientProfileId || record?.patientProfileId || patient?.profileId || patient?.patientId;
         if (!patientProfileId && patient?.patientPhone) {
             try {
-                const lookupRes = await axiosInstance.get(`/api/patient-profiles/lookup?keyword=${encodeURIComponent(patient.patientPhone)}`);
-                const matched = lookupRes?.data?.[0];
+                const lookupRes = await axiosInstance.get(`/api/patient-profiles/staff-search?keyword=${encodeURIComponent(patient.patientPhone)}`);
+                const matchedList = unwrapApiData(lookupRes, []);
+                const matched = Array.isArray(matchedList) ? matchedList[0] : null;
                 if (matched?.patientProfileId) {
                     patientProfileId = matched.patientProfileId;
                 }

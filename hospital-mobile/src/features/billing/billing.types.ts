@@ -20,6 +20,9 @@ export interface PendingBill {
   reconciliationStatus: ReconciliationStatus;
   status: string;
   createdAt?: string | null;
+  patientName?: string | null;
+  departmentName?: string | null;
+  doctorName?: string | null;
 }
 
 export interface Transaction {
@@ -34,6 +37,7 @@ export interface Transaction {
   updatedAt?: string | null;
   orderCode?: number | null;
   isVerified?: boolean | null;
+  manualReconciliationRequired?: boolean | null;
 }
 
 export interface PaymentGatewayResponse {
@@ -53,6 +57,7 @@ export interface PaymentGatewayResponse {
   transferContent?: string | null;
   description?: string | null;
   orderCode?: number | null;
+  manualReconciliationRequired?: boolean | null;
 }
 
 export function isBillPayable(bill: PendingBill): boolean {
@@ -62,6 +67,12 @@ export function isBillPayable(bill: PendingBill): boolean {
     typeof bill.totalAmount === 'number' &&
     bill.totalAmount > 0
   );
+}
+
+export function calculateTotalPayableAmount(bills: PendingBill[]): number {
+  return bills
+    .filter(isBillPayable)
+    .reduce((sum, bill) => sum + (bill.totalAmount ?? 0), 0);
 }
 
 export function formatServerVnd(amount: number | null | undefined): string {

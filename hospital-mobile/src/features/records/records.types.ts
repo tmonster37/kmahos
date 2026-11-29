@@ -1,6 +1,11 @@
 export type MedicalExamState =
   | 'WAITING'
+  | 'CALLING'
   | 'IN_PROGRESS'
+  | 'IN_TESTING'
+  | 'DIAGNOSING'
+  | 'DONE'
+  | 'SKIPPED'
   | 'PENDING_TESTS'
   | 'COMPLETED'
   | string;
@@ -15,9 +20,12 @@ export type MedicalTestState =
 export interface TestResultItem {
   parameterName?: string | null;
   resultValue?: string | null;
+  valueNumeric?: number | null;
+  valueText?: string | null;
   unit?: string | null;
   referenceRange?: string | null;
   isAbnormal?: boolean | null;
+  flag?: 'NORMAL' | 'LOW' | 'HIGH' | 'CRITICAL' | string | null;
 }
 
 export interface MedicalTest {

@@ -61,6 +61,7 @@ import VolunteerActivismIcon from "@mui/icons-material/VolunteerActivism";
 import { useAuth } from "../../context/AuthContext";
 import axiosInstance from "../../services/AxiosInstance";
 import { formatCurrency, formatDate, formatDateTime, formatISODate } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { printReceipt, printTreatmentSheet, printBedsideCard } from "../../utils/printHelper";
 
 // Dữ liệu lâm sàng nội trú thực tế theo chỉ định của Bác sĩ điều trị và Điều dưỡng viên
@@ -261,7 +262,7 @@ export default function InpatientPage() {
             const [deptRes, docRes, profRes, admitRes, roomRes, bedRes] = await Promise.all([
                 axiosInstance.get("/api/departments"),
                 axiosInstance.get("/api/doctors").catch(() => axiosInstance.get("/api/admin/doctors").catch(() => ({ data: [] }))),
-                axiosInstance.get("/api/patient-profiles/lookup?keyword=").catch(() => axiosInstance.get("/api/patient-profiles").catch(() => ({ data: [] }))),
+                axiosInstance.get("/api/patient-profiles/staff-search").catch(() => ({ data: [] })),
                 axiosInstance.get("/api/inpatient/active").catch(() => ({ data: [] })),
                 axiosInstance.get("/api/departments/rooms/all?includeInactive=false").catch(() => ({ data: [] })),
                 axiosInstance.get("/api/inpatient/beds").catch(() => ({ data: [] }))
@@ -269,7 +270,8 @@ export default function InpatientPage() {
 
             const deptList = Array.isArray(deptRes?.data) ? deptRes.data : (Array.isArray(deptRes) ? deptRes : []);
             const docList = Array.isArray(docRes?.data) ? docRes.data : (Array.isArray(docRes) ? docRes : []);
-            const profList = Array.isArray(profRes?.data) ? profRes.data : (Array.isArray(profRes) ? profRes : []);
+            const rawProfList = unwrapApiData(profRes, []);
+            const profList = Array.isArray(rawProfList) ? rawProfList : [];
             const roomList = Array.isArray(roomRes?.data) ? roomRes.data : (Array.isArray(roomRes) ? roomRes : []);
             const bedList = Array.isArray(bedRes?.data) ? bedRes.data : (Array.isArray(bedRes) ? bedRes : []);
 
@@ -653,7 +655,8 @@ export default function InpatientPage() {
         setLoadingNursingCare(true);
         try {
             const res = await axiosInstance.get(`/api/inpatient/${admissionId}/nursing-cares`);
-            const data = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+            const raw = unwrapApiData(res, []);
+            const data = Array.isArray(raw) ? raw : [];
             setNursingCareList(data);
         } catch (err) {
             console.warn("Lỗi tải phiếu chăm sóc điều dưỡng:", err);
@@ -836,7 +839,7 @@ export default function InpatientPage() {
                 initialDiagnosis: admitForm.initialDiagnosis
             });
 
-            const newAdmission = res?.data?.data || res?.data || res;
+            const newAdmission = unwrapApiData(res, null);
             const selectedProfileObj = profiles.find(p => p.patientProfileId === admitForm.patientProfileId);
             const selectedDoctorObj = doctors.find(d => d.doctorId === docId);
             const roomObj = allRooms.find(r => r.roomId === Number(admitForm.roomId)) || {

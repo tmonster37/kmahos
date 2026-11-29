@@ -45,6 +45,7 @@ import axiosInstance from "../../services/AxiosInstance";
 import { bookingApi } from "../../services/bookingApi";
 import { clinicalApi } from "../../services/clinicalApi";
 import { formatDate } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { getUpcomingFollowUps, formatFollowUpDate, getLocalTodayIso } from "../../utils/followUpSchedule";
 
 /**
@@ -70,14 +71,14 @@ export async function loadFollowUpSchedule({
     ]);
 
     if (profilesRes.status === "fulfilled") {
-        const pData = profilesRes.value?.data?.data || profilesRes.value?.data || profilesRes.value;
+        const pData = unwrapApiData(profilesRes.value, []);
         profiles = Array.isArray(pData) ? pData : [];
     } else {
         followUpError = "Không thể tải danh sách hồ sơ bệnh nhân để kiểm tra lịch tái khám.";
     }
 
     if (bookingsRes.status === "fulfilled") {
-        const bData = bookingsRes.value?.data?.data || bookingsRes.value?.data || bookingsRes.value;
+        const bData = unwrapApiData(bookingsRes.value, []);
         bookings = Array.isArray(bData) ? bData : [];
     } else {
         bookingError = "Không thể kết nối đến máy chủ để tải danh sách lịch khám đã xác nhận.";
@@ -93,7 +94,7 @@ export async function loadFollowUpSchedule({
                 const fullName = prof.fullName || "";
                 try {
                     const recRes = await clinicalApiClient.getRecordsByPatient(profileId);
-                    const recData = recRes?.data?.data || recRes?.data || recRes;
+                    const recData = unwrapApiData(recRes, []);
                     recordsByProfile.push({
                         patientProfileId: profileId,
                         fullName,
@@ -174,15 +175,20 @@ export default function MedicineReminderPage({
 
     // Modal Create Reminder
     const [openAddModal, setOpenAddModal] = useState(false);
+    const [profiles, setProfiles] = useState([]);
     const [newReminder, setNewReminder] = useState({
+        patientProfileId: "",
         medicineName: "",
-        dosage: "1 viên",
+        dosage: "1",
+        unit: "Viên",
         reminderTime: "08:00",
         session: "Sáng",
         instruction: "Uống sau khi ăn",
         startDate: new Date().toISOString().split("T")[0],
         endDate: new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
     });
+    const [availableBookings, setAvailableBookings] = useState([]);
+    const [ratingBookingId, setRatingBookingId] = useState("");
 
     // Modal Rating Doctor
     const [openRateModal, setOpenRateModal] = useState(false);
@@ -223,21 +229,40 @@ export default function MedicineReminderPage({
         setLoading(true);
         setFetchError("");
         try {
-            const res = await axiosInstance.get("/api/utilities/reminders");
-            const list = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
-            if (list.length > 0) {
+            const [res, profRes, bookRes] = await Promise.all([
+                axiosInstance.get("/api/utilities/reminders"),
+                bookingApi.getMyProfiles().catch(() => null),
+                bookingApi.getMyBookings().catch(() => null),
+            ]);
+            const list = unwrapApiData(res, []);
+            if (Array.isArray(list) && list.length > 0) {
                 setReminders(list.map((r, idx) => ({
                     id: r.reminderId || idx + 1,
                     reminderId: r.reminderId,
                     medicineName: r.medicineName || "Thuốc điều trị",
-                    dosage: r.dosage || "1 viên",
+                    dosage: r.dosage != null && r.unit ? `${r.dosage} ${r.unit}` : (r.dosage || "1 viên"),
                     time: r.reminderTime || "08:00",
                     session: r.session || (r.reminderTime < "11:30" ? "Sáng" : r.reminderTime < "14:00" ? "Trưa" : r.reminderTime < "18:30" ? "Chiều" : "Tối"),
-                    isTaken: Boolean(r.isTaken),
+                    isTaken: Boolean(r.takenToday ?? r.isTakenToday ?? r.isTaken),
                     instruction: r.instruction || "Uống sau khi ăn"
                 })));
             } else {
                 setReminders([]);
+            }
+
+            const profList = unwrapApiData(profRes, []);
+            if (Array.isArray(profList) && profList.length > 0) {
+                setProfiles(profList);
+                setNewReminder(prev => ({
+                    ...prev,
+                    patientProfileId: prev.patientProfileId || profList[0].patientProfileId || ""
+                }));
+            }
+
+            const bookList = unwrapApiData(bookRes, []);
+            if (Array.isArray(bookList) && bookList.length > 0) {
+                setAvailableBookings(bookList);
+                setRatingBookingId(prev => prev || bookList[0].bookingId || "");
             }
         } catch (err) {
             console.error("Lỗi tải dữ liệu nhắc thuốc:", err);
@@ -254,7 +279,8 @@ export default function MedicineReminderPage({
         const target = reminders.find(r => r.id === id);
         if (!target) return;
         
-        const newStatus = !target.isTaken;
+        const prevStatus = target.isTaken;
+        const newStatus = !prevStatus;
         setReminders(reminders.map((r) => r.id === id ? { ...r, isTaken: newStatus } : r));
 
         try {
@@ -262,7 +288,8 @@ export default function MedicineReminderPage({
                 await axiosInstance.put(`/api/utilities/reminders/${target.reminderId}/take`);
             }
         } catch (e) {
-            console.log("Local state updated");
+            setReminders(reminders.map((r) => r.id === id ? { ...r, isTaken: prevStatus } : r));
+            alert(e?.message || "Không thể cập nhật trạng thái uống thuốc. Vui lòng thử lại.");
         }
     };
 
@@ -272,24 +299,48 @@ export default function MedicineReminderPage({
             alert("Vui lòng nhập tên thuốc!");
             return;
         }
+        const targetProfileId = newReminder.patientProfileId || profiles[0]?.patientProfileId;
+        if (!targetProfileId) {
+            alert("Vui lòng tạo hoặc chọn hồ sơ bệnh nhân trước khi thêm lịch nhắc thuốc!");
+            return;
+        }
+        const numericDosage = parseFloat(String(newReminder.dosage).replace(",", "."));
+        if (!Number.isFinite(numericDosage) || numericDosage <= 0) {
+            alert("Liều lượng phải là một số lớn hơn 0 (ví dụ: 1 hoặc 1.5)!");
+            return;
+        }
 
         setActionLoading(true);
         try {
-            await axiosInstance.post("/api/utilities/reminders", newReminder).catch(() => {});
+            const payload = {
+                patientProfileId: targetProfileId,
+                medicineName: newReminder.medicineName.trim(),
+                dosage: numericDosage,
+                unit: (newReminder.unit || "Viên").trim(),
+                reminderTime: newReminder.reminderTime.length === 5 ? `${newReminder.reminderTime}:00` : newReminder.reminderTime,
+                startDate: newReminder.startDate,
+                endDate: newReminder.endDate,
+                instruction: newReminder.instruction?.trim() || "Uống sau khi ăn"
+            };
+            const res = await axiosInstance.post("/api/utilities/reminders", payload);
+            const saved = unwrapApiData(res, null);
             const created = {
-                id: Date.now(),
-                medicineName: newReminder.medicineName,
-                dosage: newReminder.dosage,
-                time: newReminder.reminderTime,
+                id: saved?.reminderId || Date.now(),
+                reminderId: saved?.reminderId,
+                medicineName: saved?.medicineName || payload.medicineName,
+                dosage: `${saved?.dosage ?? payload.dosage} ${saved?.unit ?? payload.unit}`,
+                time: saved?.reminderTime || newReminder.reminderTime,
                 session: newReminder.session,
-                isTaken: false,
-                instruction: newReminder.instruction
+                isTaken: Boolean(saved?.takenToday ?? saved?.isTakenToday ?? false),
+                instruction: saved?.instruction || payload.instruction
             };
             setReminders(prev => [...prev, created]);
             setOpenAddModal(false);
             setNewReminder({
+                patientProfileId: targetProfileId,
                 medicineName: "",
-                dosage: "1 viên",
+                dosage: "1",
+                unit: "Viên",
                 reminderTime: "08:00",
                 session: "Sáng",
                 instruction: "Uống sau khi ăn",
@@ -297,25 +348,30 @@ export default function MedicineReminderPage({
                 endDate: new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
             });
         } catch (err) {
-            alert("Lỗi thêm cữ thuốc");
+            alert(err?.response?.data?.message || err?.message || "Không thể thêm lịch nhắc thuốc. Vui lòng kiểm tra lại thông tin!");
         } finally {
             setActionLoading(false);
         }
     };
 
     const submitRating = async () => {
+        const targetBookingId = ratingBookingId || availableBookings[0]?.bookingId;
+        if (!targetBookingId) {
+            alert("Bạn cần có ít nhất một lượt khám để gửi đánh giá!");
+            return;
+        }
         setSubmittingRating(true);
         try {
             await axiosInstance.post("/api/utilities/ratings", {
-                ratingStars,
+                bookingId: targetBookingId,
+                stars: ratingStars,
                 comment: ratingComment
-            }).catch(() => {});
+            });
             alert("Cảm ơn bạn đã gửi đánh giá dịch vụ y tế!");
             setOpenRateModal(false);
             setRatingComment("");
         } catch (err) {
-            alert("Gửi đánh giá thành công!");
-            setOpenRateModal(false);
+            alert(err?.response?.data?.message || err?.message || "Không thể gửi đánh giá lúc này. Vui lòng thử lại sau!");
         } finally {
             setSubmittingRating(false);
         }
@@ -793,6 +849,23 @@ export default function MedicineReminderPage({
                     </DialogTitle>
                     <DialogContent dividers sx={{ p: 2.5 }}>
                         <Box display="flex" flexDirection="column" gap={2}>
+                            {profiles.length > 0 && (
+                                <FormControl fullWidth size="small" required>
+                                    <InputLabel>Hồ sơ bệnh nhân (*)</InputLabel>
+                                    <Select
+                                        value={newReminder.patientProfileId}
+                                        label="Hồ sơ bệnh nhân (*)"
+                                        onChange={(e) => setNewReminder({ ...newReminder, patientProfileId: e.target.value })}
+                                    >
+                                        {profiles.map((p) => (
+                                            <MenuItem key={p.patientProfileId} value={p.patientProfileId}>
+                                                {p.fullName}
+                                            </MenuItem>
+                                        ))}
+                                    </Select>
+                                </FormControl>
+                            )}
+
                             <TextField
                                 fullWidth
                                 size="small"
@@ -804,17 +877,35 @@ export default function MedicineReminderPage({
                             />
 
                             <Grid container spacing={1.5}>
-                                <Grid item xs={6}>
+                                <Grid item xs={4}>
                                     <TextField
                                         fullWidth
                                         size="small"
-                                        label="Liều lượng (*)"
+                                        type="number"
+                                        inputProps={{ min: 0.25, step: 0.25 }}
+                                        label="Liều (*)"
                                         value={newReminder.dosage}
                                         onChange={(e) => setNewReminder({ ...newReminder, dosage: e.target.value })}
                                         required
                                     />
                                 </Grid>
-                                <Grid item xs={6}>
+                                <Grid item xs={4}>
+                                    <FormControl fullWidth size="small">
+                                        <InputLabel>Đơn vị</InputLabel>
+                                        <Select
+                                            value={newReminder.unit || "Viên"}
+                                            label="Đơn vị"
+                                            onChange={(e) => setNewReminder({ ...newReminder, unit: e.target.value })}
+                                        >
+                                            <MenuItem value="Viên">Viên</MenuItem>
+                                            <MenuItem value="Gói">Gói</MenuItem>
+                                            <MenuItem value="Ống">Ống</MenuItem>
+                                            <MenuItem value="Thìa">Thìa</MenuItem>
+                                            <MenuItem value="Giọt">Giọt</MenuItem>
+                                        </Select>
+                                    </FormControl>
+                                </Grid>
+                                <Grid item xs={4}>
                                     <TextField
                                         fullWidth
                                         size="small"
@@ -822,6 +913,31 @@ export default function MedicineReminderPage({
                                         label="Giờ uống"
                                         value={newReminder.reminderTime}
                                         onChange={(e) => setNewReminder({ ...newReminder, reminderTime: e.target.value })}
+                                        InputLabelProps={{ shrink: true }}
+                                    />
+                                </Grid>
+                            </Grid>
+
+                            <Grid container spacing={1.5}>
+                                <Grid item xs={6}>
+                                    <TextField
+                                        fullWidth
+                                        size="small"
+                                        type="date"
+                                        label="Từ ngày"
+                                        value={newReminder.startDate}
+                                        onChange={(e) => setNewReminder({ ...newReminder, startDate: e.target.value })}
+                                        InputLabelProps={{ shrink: true }}
+                                    />
+                                </Grid>
+                                <Grid item xs={6}>
+                                    <TextField
+                                        fullWidth
+                                        size="small"
+                                        type="date"
+                                        label="Đến ngày"
+                                        value={newReminder.endDate}
+                                        onChange={(e) => setNewReminder({ ...newReminder, endDate: e.target.value })}
                                         InputLabelProps={{ shrink: true }}
                                     />
                                 </Grid>
@@ -869,6 +985,26 @@ export default function MedicineReminderPage({
                     <Typography variant="body2" color="text.secondary" mb={1.5}>
                         Mức độ hài lòng của bạn với Bác sĩ & Dịch vụ y tế:
                     </Typography>
+                    {availableBookings.length > 0 ? (
+                        <FormControl fullWidth size="small" sx={{ mb: 1.5, textAlign: "left" }}>
+                            <InputLabel>Lượt khám (*)</InputLabel>
+                            <Select
+                                value={ratingBookingId}
+                                label="Lượt khám (*)"
+                                onChange={(e) => setRatingBookingId(e.target.value)}
+                            >
+                                {availableBookings.map((b) => (
+                                    <MenuItem key={b.bookingId} value={b.bookingId}>
+                                        {b.bookingCode} - {b.doctorName || b.departmentName || "Khám bệnh"} ({formatDate(b.bookingDate)})
+                                    </MenuItem>
+                                ))}
+                            </Select>
+                        </FormControl>
+                    ) : (
+                        <Alert severity="info" sx={{ mb: 1.5, textAlign: "left" }}>
+                            Bạn chưa có lượt khám nào để đánh giá.
+                        </Alert>
+                    )}
                     <MuiRating
                         size="large"
                         value={ratingStars}

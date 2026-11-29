@@ -37,6 +37,7 @@ public class UtilityController {
 
     // Gửi thông báo đến bệnh nhân (qua bookingCode hoặc phoneNumber)
     @PostMapping("/notifications/send")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HEAD_OF_DEPARTMENT', 'DOCTOR', 'NURSE')")
     public ResponseEntity<ApiResponse<Notification>> sendNotification(
             @Valid @RequestBody com.hospital.api.dto.request.SendNotificationRequest request
     ) {
@@ -47,6 +48,7 @@ public class UtilityController {
 
     // Gửi thông báo đợt khám / hàng đợi theo nhóm
     @PostMapping("/notifications/queue-alerts")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HEAD_OF_DEPARTMENT', 'DOCTOR', 'NURSE')")
     public ResponseEntity<ApiResponse<List<Notification>>> sendQueueAlerts(
             @Valid @RequestBody com.hospital.api.dto.request.QueueAlertBatchRequest request
     ) {
@@ -63,15 +65,21 @@ public class UtilityController {
 
     // 2. Tạo lịch nhắc thuốc mới
     @PostMapping("/reminders")
-    public ResponseEntity<ApiResponse<MedicineReminder>> createReminder(@Valid @RequestBody CreateReminderRequest request) {
+    public ResponseEntity<ApiResponse<MedicineReminder>> createReminder(
+            @AuthenticationPrincipal UserPrincipal user,
+            @Valid @RequestBody CreateReminderRequest request
+    ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok(reminderService.createReminder(request), "Tạo lịch nhắc thuốc thành công"));
+                .body(ApiResponse.ok(reminderService.createReminder(user.getId(), request), "Tạo lịch nhắc thuốc thành công"));
     }
 
     // 3. Đánh dấu đã uống thuốc
     @PutMapping("/reminders/{reminderId}/take")
-    public ResponseEntity<ApiResponse<Void>> markAsTaken(@PathVariable UUID reminderId) {
-        reminderService.markAsTaken(reminderId);
+    public ResponseEntity<ApiResponse<Void>> markAsTaken(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID reminderId
+    ) {
+        reminderService.markAsTaken(user.getId(), reminderId);
         return ResponseEntity.ok(ApiResponse.ok(null, "Đã ghi nhận uống thuốc"));
     }
 

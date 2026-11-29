@@ -1,7 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeFocusEffect } from '@/lib/navigation/use-safe-focus-effect';
+import { AppIcon } from '@/components/common/AppIcon';
+import { Card } from '@/components/common/Card';
+import { SectionHeader } from '@/components/common/SectionHeader';
+import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateView';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { bookingApi, BookingApi } from '@/features/booking/booking.api';
+import { mapBookingStatusToBadge } from '@/features/booking/booking-status';
 import { Booking } from '@/features/booking/booking.types';
 import { tokens } from '@/theme/tokens';
 
@@ -32,58 +39,75 @@ export default function AppointmentsListScreen({
     }
   }, [api]);
 
-  useEffect(() => {
-    void loadBookings();
-  }, [loadBookings]);
+  useSafeFocusEffect(loadBookings);
+
+  const openBooking = () => router.push('/(patient)/booking' as never);
 
   return (
-    <ScrollView style={styles.screen} testID="appointments-list-screen">
-      <Text style={styles.title}>Lịch sử đặt khám</Text>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="appointments-list-screen"
+    >
+      <SectionHeader
+        title="Lịch hẹn"
+        actionTitle={bookings.length > 0 ? 'Đặt lịch khám' : undefined}
+        onAction={openBooking}
+      />
 
       {loading ? (
-        <View style={styles.stateBox} testID="appointments-loading">
-          <ActivityIndicator color={tokens.colors.primary} />
-        </View>
+        <LoadingState testID="appointments-loading" message="Đang tải lịch hẹn..." />
       ) : null}
 
       {errorMessage ? (
-        <View style={styles.errorBox} testID="appointments-error">
-          <Text style={styles.errorText}>{errorMessage}</Text>
-          <Pressable
-            testID="appointments-retry-button"
-            style={styles.retryBtn}
-            onPress={() => void loadBookings()}
-          >
-            <Text style={styles.retryBtnText}>Thử lại</Text>
-          </Pressable>
-        </View>
+        <ErrorState
+          testID="appointments-error"
+          retryTestID="appointments-retry-button"
+          message={errorMessage}
+          onRetry={() => void loadBookings()}
+        />
       ) : null}
 
       {!loading && !errorMessage && bookings.length === 0 ? (
-        <View style={styles.stateBox} testID="appointments-empty">
-          <Text style={styles.stateText}>Chưa có lịch đặt khám nào.</Text>
-        </View>
+        <Card>
+          <EmptyState
+            testID="appointments-empty"
+            title="Chưa có lịch đặt khám nào."
+            actionTitle="Đặt lịch khám"
+            actionTestID="appointments-booking-button"
+            onAction={openBooking}
+          />
+        </Card>
       ) : null}
 
       {!loading &&
         bookings.map((item) => (
-          <Pressable
+          <Card
             key={item.bookingId}
             testID={`appointment-card-${item.bookingId}`}
-            style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+            style={styles.card}
             onPress={() => router.push(`/(patient)/appointments/${item.bookingId}` as never)}
           >
             <View style={styles.row}>
               <Text style={styles.code}>{item.bookingCode}</Text>
-              <View style={styles.statusBadge}>
-                <Text style={styles.status}>{item.status}</Text>
-              </View>
+              <StatusBadge {...mapBookingStatusToBadge(item.status)} style={styles.badge} />
             </View>
-            <Text style={styles.meta}>
-              {item.departmentName} • {item.doctorName}
-            </Text>
-            <Text style={styles.meta}>Ngày khám: {item.bookingDate}</Text>
-          </Pressable>
+            <Text style={styles.department}>{item.departmentName}</Text>
+            {item.doctorName ? <Text style={styles.meta}>{item.doctorName}</Text> : null}
+            {item.patientName ? (
+              <Text style={styles.patientMeta} testID={`appointment-patient-${item.bookingId}`}>
+                Người khám: {item.patientName}
+              </Text>
+            ) : null}
+            <View style={styles.dateRow}>
+              <AppIcon name="appointments" size={18} color={tokens.colors.primary} />
+              <Text style={styles.date}>
+                {item.bookingDate}
+                {item.startTime ? ` · ${item.startTime.slice(0, 5)}` : ''}
+              </Text>
+              <AppIcon name="chevron-right" size={16} color={tokens.colors.textMuted} />
+            </View>
+          </Card>
         ))}
     </ScrollView>
   );
@@ -93,90 +117,61 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
+  },
+  content: {
     padding: tokens.spacing.lg,
-  },
-  title: {
-    fontSize: tokens.typography.title,
-    fontWeight: '700',
-    color: tokens.colors.primaryDark,
-    marginBottom: tokens.spacing.md,
-  },
-  stateBox: {
-    backgroundColor: tokens.colors.surface,
-    padding: tokens.spacing.xl,
-    borderRadius: tokens.radius.md,
-    alignItems: 'center',
-  },
-  stateText: {
-    color: tokens.colors.textSecondary,
-  },
-  errorBox: {
-    backgroundColor: tokens.colors.dangerBg,
-    padding: tokens.spacing.md,
-    borderRadius: tokens.radius.sm,
-    marginBottom: tokens.spacing.md,
-  },
-  errorText: {
-    color: tokens.colors.danger,
-    marginBottom: tokens.spacing.sm,
-  },
-  retryBtn: {
-    alignSelf: 'flex-start',
-    backgroundColor: tokens.colors.surface,
-    paddingHorizontal: tokens.spacing.md,
-    minHeight: 44,
-    minWidth: 88,
-    borderRadius: tokens.radius.button,
-    borderWidth: 1,
-    borderColor: tokens.colors.dangerBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  retryBtnText: {
-    color: tokens.colors.danger,
-    fontWeight: '600',
-    fontSize: tokens.typography.caption,
+    paddingBottom: tokens.spacing.xl,
   },
   card: {
-    backgroundColor: tokens.colors.surface,
-    borderRadius: tokens.radius.md,
-    padding: tokens.spacing.lg,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    marginBottom: tokens.spacing.sm,
-    minHeight: 72,
-    justifyContent: 'center',
-  },
-  cardPressed: {
-    backgroundColor: tokens.colors.hoverBg,
-    borderColor: tokens.colors.primaryBorder,
+    marginTop: tokens.spacing.sm,
   },
   row: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: tokens.spacing.xs,
+    gap: tokens.spacing.sm,
+    marginBottom: tokens.spacing.sm,
   },
   code: {
+    flexShrink: 1,
     fontWeight: '700',
-    fontSize: tokens.typography.subtitle,
-    color: tokens.colors.textPrimary,
-  },
-  statusBadge: {
-    backgroundColor: tokens.colors.primaryLight,
-    paddingHorizontal: tokens.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: tokens.radius.pill,
-  },
-  status: {
-    fontWeight: '700',
-    fontSize: tokens.typography.small,
-    color: tokens.colors.primaryDark,
-  },
-  meta: {
     fontSize: tokens.typography.caption,
     color: tokens.colors.textSecondary,
-    marginTop: 2,
+  },
+  badge: {
+    maxWidth: '100%',
+  },
+  department: {
+    fontSize: tokens.typography.subtitle,
+    color: tokens.colors.textPrimary,
+    fontWeight: '700',
+  },
+  meta: {
+    fontSize: tokens.typography.body,
+    color: tokens.colors.textSecondary,
+    marginTop: tokens.spacing.xs,
+  },
+  patientMeta: {
+    fontSize: tokens.typography.body,
+    fontWeight: '600',
+    color: tokens.colors.primaryDark,
+    marginTop: tokens.spacing.sm,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.md,
+    paddingTop: tokens.spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: tokens.colors.borderLight,
+  },
+  date: {
+    flex: 1,
+    fontSize: tokens.typography.body,
+    color: tokens.colors.primaryDark,
+    fontWeight: '600',
   },
 });
 

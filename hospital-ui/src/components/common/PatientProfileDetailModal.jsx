@@ -47,6 +47,7 @@ import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import GroupIcon from "@mui/icons-material/Group";
 import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
 import { formatDate, formatCurrency } from "../../utils/formatters";
+import { getPatientCodeDisplay } from "../../utils/apiResponse";
 
 /**
  * PatientProfileDetailModal
@@ -134,7 +135,7 @@ export default function PatientProfileDetailModal({
                             Hồ sơ bệnh nhân
                         </Typography>
                         <Typography variant="caption" sx={{ color: "#64748B" }}>
-                            Thông tin chi tiết hồ sơ bệnh nhân • Mã BN: <b style={{ color: "#0088D6", fontFamily: "monospace" }}>{patient.patientCode || "---"}</b>
+                            Thông tin chi tiết hồ sơ bệnh nhân • Mã BN: <b style={{ color: "#0088D6", fontFamily: "monospace" }}>{getPatientCodeDisplay(patient, "---")}</b>
                         </Typography>
                     </Box>
                 </Box>
@@ -208,7 +209,7 @@ export default function PatientProfileDetailModal({
                                     <Typography variant="body2" color="#64748B">Địa chỉ</Typography>
                                 </Box>
                                 <Typography variant="body1" fontWeight={500} color="#1E293B" sx={{ flex: 1, lineHeight: 1.5 }}>
-                                    {[patient.streetAddress, patient.ward, patient.district, patient.province].filter(Boolean).join(", ") || patient.province || "Việt Nam"}
+                                    {[patient.streetAddress, patient.ward, patient.district, patient.province].filter(Boolean).join(", ") || patient.province || "Chưa cập nhật địa chỉ"}
                                 </Typography>
                             </Box>
 
@@ -219,7 +220,7 @@ export default function PatientProfileDetailModal({
                                     <Typography variant="body2" color="#64748B">Dân tộc</Typography>
                                 </Box>
                                 <Typography variant="body1" fontWeight={500} color="#1E293B">
-                                    {patient.ethnicity || "Kinh"}
+                                    {patient.ethnicity || "Chưa cập nhật"}
                                 </Typography>
                             </Box>
 
@@ -241,7 +242,7 @@ export default function PatientProfileDetailModal({
                                     <Typography variant="body2" color="#64748B">Mã bệnh nhân</Typography>
                                 </Box>
                                 <Typography variant="body1" fontWeight={800} fontFamily="monospace" color="#0088D6">
-                                    {patient.patientCode || "BN-MPI"}
+                                    {getPatientCodeDisplay(patient)}
                                 </Typography>
                             </Box>
 
@@ -401,7 +402,7 @@ export default function PatientProfileDetailModal({
                                         <Grid container spacing={1} sx={{ fontSize: "0.78rem" }}>
                                             <Grid item xs={12}>
                                                 <span style={{ color: "#64748B" }}>Nơi ĐK KCB ban đầu: </span>
-                                                <b style={{ color: "#0F172A" }}>{patient.initialHealthcareFacility || "Theo phân tuyến BHYT"}</b>
+                                                <b style={{ color: "#0F172A" }}>{patient.initialHealthcareFacility || "Chưa cập nhật"}</b>
                                             </Grid>
                                         </Grid>
                                     </>

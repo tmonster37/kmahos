@@ -11,6 +11,7 @@ export const tokens = {
     accent: brandTokens.brand.accent,
     accentHover: brandTokens.brand.accentHover,
     accentLight: brandTokens.brand.accentLight,
+    accentBorder: brandTokens.brand.accentBorder,
     background: brandTokens.neutral.background,
     surface: brandTokens.neutral.surface,
     textPrimary: brandTokens.neutral.textPrimary,

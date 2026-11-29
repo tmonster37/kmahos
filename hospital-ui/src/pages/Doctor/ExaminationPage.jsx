@@ -78,6 +78,7 @@ import { useAuth } from "../../context/AuthContext";
 import designTokens from "../../theme/designTokens";
 import axiosInstance from "../../services/AxiosInstance";
 import { formatCurrency, formatDate } from "../../utils/formatters";
+import { unwrapApiData } from "../../utils/apiResponse";
 import { speakPatientCall } from "../../services/voiceService";
 import { notifyUpcomingPatients } from "../../services/queueNotificationService";
 
@@ -369,7 +370,8 @@ export default function ExaminationPage() {
         try {
             setLoadingQueue(true);
             const res = await axiosInstance.get("/api/clinical/doctor/queue");
-            const list = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []));
+            const rawList = unwrapApiData(res, []);
+            const list = Array.isArray(rawList) ? rawList : [];
             setQueue(list);
         } catch (err) {
             console.error("Lỗi lấy danh sách hàng đợi:", err);
@@ -699,7 +701,7 @@ export default function ExaminationPage() {
             const res = await axiosInstance.post(`/api/clinical/records/${record.recordId}/abandon-after-tests`, {
                 reason: abandonReason.trim() || "Bệnh nhân không quay lại buồng khám sau khi làm chỉ định cận lâm sàng"
             });
-            const data = res?.data?.data || res?.data || res;
+            const data = unwrapApiData(res, null);
             setRecord(data);
             setOpenAbandonModal(false);
             setAbandonReason("");
@@ -755,7 +757,7 @@ export default function ExaminationPage() {
                 treatmentPlan: treatmentPlan ? treatmentPlan.trim() : "",
                 reExaminationDate: cleanDate,
             });
-            const data = res?.data?.data || res?.data || res;
+            const data = unwrapApiData(res, null);
             setRecord(data);
             setMessage(`🎉 Đã hoàn tất buổi khám cho bệnh nhân ${selectedPatient?.patientName || ""} thành công!`);
             fetchDoctorQueue();
